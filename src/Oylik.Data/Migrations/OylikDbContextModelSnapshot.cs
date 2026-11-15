@@ -118,6 +118,18 @@ namespace Oylik.Data.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("PollingEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("PollingIntervalSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("PollingOnlyWhenDisconnected")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("RealtimeEnabled")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("ServerUrl")
                         .HasColumnType("TEXT");
 

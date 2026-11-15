@@ -44,6 +44,14 @@ public sealed class ServerConnection
     /// <summary>Oxirgi muvaffaqiyatli so'rov qaysi manzil orqali bo'lgan; xato bo'lsa — None.</summary>
     public ServerRoute Route { get; private set; }
 
+    /// <summary>Bosqich 4: real-time hub manzili — oxirgi ishlagan yo'l (lokal/global), hali bo'lmasa — lokal birinchi.</summary>
+    public string HubBaseUrl => Route switch
+    {
+        ServerRoute.Local => LocalUrl!,
+        ServerRoute.Global => GlobalUrl!,
+        _ => (LocalUrl ?? GlobalUrl)!,
+    };
+
     private static string? Normalize(string? url) => string.IsNullOrWhiteSpace(url) ? null : ServerClient.NormalizeUrl(url);
 
     public ServerClient Client(ServerRoute route)

@@ -31,6 +31,7 @@
           <SolidColorBrush x:Key="OkBg" Color="#E3F4E8" />
           <SolidColorBrush x:Key="OkText" Color="#145C2B" />
           <SolidColorBrush x:Key="SuccessBrush" Color="#1E7B3A" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#C98A00" />
           <SolidColorBrush x:Key="DebtBg" Color="#FFEBD9" />
           <SolidColorBrush x:Key="DebtText" Color="#8A3B00" />
           <SolidColorBrush x:Key="WarnBg" Color="#FFF7ED" />
@@ -81,6 +82,7 @@
           <SolidColorBrush x:Key="OkBg" Color="#1B3626" />
           <SolidColorBrush x:Key="OkText" Color="#86D9A0" />
           <SolidColorBrush x:Key="SuccessBrush" Color="#4CC27A" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#E8B931" />
           <SolidColorBrush x:Key="DebtBg" Color="#4A2C14" />
           <SolidColorBrush x:Key="DebtText" Color="#FFBE85" />
           <SolidColorBrush x:Key="WarnBg" Color="#33271A" />

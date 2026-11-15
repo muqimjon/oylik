@@ -38,19 +38,29 @@ public sealed partial class AssignScheduleViewModel : DialogViewModel
         var today = main.Service.Today;
         var current = main.Service.CurrentAssignment(employee.Id);
         SelectedChoice = Choices.FirstOrDefault(c => c.Schedule?.Id == current?.ScheduleId) ?? Choices[0];
-        // Default: birinchi biriktirish — oy boshidan, keyingilari — bugundan
-        EffectiveFrom = (current is null ? new DateOnly(today.Year, today.Month, 1) : today).ToDateTime(TimeOnly.MinValue);
+        // Default: birinchi biriktirish — eng erta ochiq oy boshidan (hisob usuli ochiq oylarning hammasiga qo'llanadi —
+        // masalan noyabrda oktyabr hali ochiq bo'lsa, oktyabr qatori ham «Jadval bo'yicha»; jadval faqat noyabrdan bo'lsa,
+        // oktyabrda reja 0 → Summa 0 edi), keyingilari — bugundan.
+        EffectiveFrom = (current is null ? FirstAssignmentDefault(main.Service.Periods, today) : today).ToDateTime(TimeOnly.MinValue);
         CycleAnchor = (current?.CycleAnchor ?? today).ToDateTime(TimeOnly.MinValue);
         OvertimeIndex = employee.OvertimePolicy is { } p ? (int)p + 1 : 0;
         OvertimeValue = employee.OvertimeValue;
         LoadHistory();
     }
 
+    /// <summary>Joriy oy boshi yoki undan oldingi eng erta ochiq oy boshi (kelajakdagi ochiq oy sanani surmaydi).</summary>
+    public static DateOnly FirstAssignmentDefault(IEnumerable<PayrollPeriod> periods, DateOnly today)
+    {
+        var monthStart = new DateOnly(today.Year, today.Month, 1);
+        return periods.Where(p => !p.IsClosed).Select(p => p.Key.FirstDay).Where(d => d < monthStart).DefaultIfEmpty(monthStart).Min();
+    }
+
     public Employee Employee { get; }
     public string Title => Strings.AssignTitle(Employee.FullName);
     public IReadOnlyList<ScheduleChoice> Choices { get; }
     public ObservableCollection<AssignmentItem> History { get; } = [];
-    public IReadOnlyList<string> OvertimeOptions => [Strings.OvertimeDefault, Strings.OvertimeNone, Strings.OvertimeMultiplier, Strings.OvertimeFixed];
+    /// <summary>Bitta ro'yxat (modal oyna — til almashmaydi): har o'qishda yangi massiv SelectedIndex'ni Refresh paytida buzadi (PayModeChoices kabi).</summary>
+    public IReadOnlyList<string> OvertimeOptions { get; } = [Strings.OvertimeDefault, Strings.OvertimeNone, Strings.OvertimeMultiplier, Strings.OvertimeFixed];
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsCycle))] private ScheduleChoice? _selectedChoice;
     [ObservableProperty] private DateTime? _effectiveFrom;

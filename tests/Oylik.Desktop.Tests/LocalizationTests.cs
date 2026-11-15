@@ -102,7 +102,13 @@ public sealed partial class LocalizationTests : IDisposable
         {
             yield return ($"AgentTerminalLine.{name}", Strings.AgentTerminalLine(status));
             yield return ($"AgentServerLine.{name}", Strings.AgentServerLine(status));
+            if (status.ServerConfigured)
+                yield return ($"AgentRealtimeLine.{name}", Strings.AgentRealtimeLine(status));
         }
+        yield return ("AgentRealtimeLine.Connected", Strings.AgentRealtimeLine(AgentOk with { Realtime = Oylik.Data.Sync.RealtimeState.Connected }));
+        // Bosqich 4: 🟢/🟡/🔴 (None — server sozlanmagan, matnsiz)
+        foreach (var indicator in Enum.GetValues<Oylik.Data.Sync.SyncIndicator>().Where(i => i != Oylik.Data.Sync.SyncIndicator.None))
+            yield return ($"SyncIndicatorText.{indicator}", Strings.SyncIndicatorText(indicator));
         for (var month = 1; month <= 12; month++)
             yield return ($"MonthName.{month}", Strings.MonthName(month));
         foreach (var day in Enum.GetValues<DayOfWeek>())
@@ -132,6 +138,7 @@ public sealed partial class LocalizationTests : IDisposable
         type == typeof(Branch) ? new Branch { Name = "1-tarmoq" } :
         type == typeof(Oylik.Data.Sync.ServerRoute) ? Oylik.Data.Sync.ServerRoute.Local :
         type == typeof(Oylik.Data.Agent.AgentStatus) ? AgentOk :
+        type == typeof(Oylik.Data.Sync.SyncIndicator) ? Oylik.Data.Sync.SyncIndicator.Polling :
         type == typeof(WorkSchedule) ? new WorkSchedule { Id = WorkSchedule.SampleDailyId, Name = "Sutkalik 08:00–08:00, kun ora", Kind = ScheduleKind.Cycle, DurationMinutes = 1440 } :
         type == typeof(PayMode) ? PayMode.Schedule :
         type == typeof(long) ? 6_000_000L :

@@ -42,6 +42,9 @@ public sealed record AgentStatus
     public DateTimeOffset? LastSyncAt { get; init; }
     public string? SyncError { get; init; }
 
+    /// <summary>Bosqich 4: SignalR real-time kanal holati (Off — o'chiq yoki server sozlanmagan).</summary>
+    public Oylik.Data.Sync.RealtimeState Realtime { get; init; }
+
     /// <summary>Holat yangilangan vaqt (null — hali tick bo'lmagan).</summary>
     public DateTimeOffset? UpdatedAt { get; init; }
 

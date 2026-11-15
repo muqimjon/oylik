@@ -437,6 +437,23 @@ public static partial class Strings
         ? F($"Server: fon xizmati orqali · oxirgi {at:HH:mm}", $"Сервер: через фоновую службу · последняя {at:HH:mm}")
         : L("Server: fon xizmati orqali", "Сервер: через фоновую службу");
 
+    // Bosqich 4: real-time (SignalR) va polling sozlamalari
+    public static string RealtimeSection => L("Sinxronlash tezligi", "Скорость синхронизации");
+    public static string RealtimeEnabledLabel => L("Tezkor aloqa (o'zgarishlar darhol keladi)", "Мгновенная связь (изменения приходят сразу)");
+    public static string PollingEnabledLabel => L("Zaxira davriy tekshiruv", "Резервная периодическая проверка");
+    public static string PollingIntervalLabel => L("Tekshiruv oralig'i, soniya", "Интервал проверки, секунд");
+    public static string PollingOnlyWhenDisconnectedLabel => L("Faqat tezkor aloqa uzilganda tekshirish", "Проверять только при обрыве мгновенной связи");
+    public static string PollingIntervalRange(int min, int max) =>
+        F($"{min}–{max} soniya. Tezkor aloqa ulangan paytda ham har 5 daqiqada bir nazorat tekshiruvi bo'ladi.",
+          $"{min}–{max} секунд. Даже при мгновенной связи каждые 5 минут выполняется контрольная проверка.");
+    public static string SyncIndicatorText(Oylik.Data.Sync.SyncIndicator indicator) => indicator switch
+    {
+        Oylik.Data.Sync.SyncIndicator.Realtime => L("Tezkor aloqa ulangan", "Мгновенная связь подключена"),
+        Oylik.Data.Sync.SyncIndicator.Polling => L("Davriy tekshiruv", "Периодическая проверка"),
+        Oylik.Data.Sync.SyncIndicator.Offline => L("Oflayn", "Офлайн"),
+        _ => "",
+    };
+
     // Bosqich 2: Oylik.Agent tray ikonasi (agent bu faylni havola qilib kompilyatsiya qiladi — Avalonia'siz qismi)
     public static string AgentTrayTitle => L("Oylik agent", "Oylik агент");
     public static string AgentStarting => L("Ishga tushmoqda…", "Запускается…");
@@ -457,6 +474,19 @@ public static partial class Strings
         : s.LastSyncAt is { } at
             ? F($"Server: sinxron · oxirgi {at.ToLocalTime():HH:mm}", $"Сервер: синхронизирован · последняя {at.ToLocalTime():HH:mm}")
             : L("Server: hali sinxronlanmagan", "Сервер: ещё не синхронизирован");
+    /// <summary>Bosqich 4: tray server qatoriga qo'shimcha — real-time holati (server sozlanmagan bo'lsa — bo'sh).</summary>
+    public static string AgentRealtimeLine(Oylik.Data.Agent.AgentStatus s) =>
+        SyncIndicatorOf(s) switch
+        {
+            Oylik.Data.Sync.SyncIndicator.Realtime => L("🟢 tezkor", "🟢 мгновенно"),
+            Oylik.Data.Sync.SyncIndicator.Polling => L("🟡 davriy", "🟡 периодически"),
+            Oylik.Data.Sync.SyncIndicator.Offline => L("🔴 oflayn", "🔴 офлайн"),
+            _ => "",
+        };
+
+    public static Oylik.Data.Sync.SyncIndicator SyncIndicatorOf(Oylik.Data.Agent.AgentStatus s) =>
+        Oylik.Data.Sync.SyncIndicators.Of(s.ServerConfigured, s.SyncError is null && s.LastSyncAt is not null, s.Realtime);
+
     public static string AgentLastError(string error) => F($"Xato: {error}", $"Ошибка: {error}");
     public static string AgentMenuStatus => L("Holat", "Состояние");
     public static string AgentMenuLogs => L("Loglarni ochish", "Открыть логи");

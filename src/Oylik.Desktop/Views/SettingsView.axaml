@@ -175,9 +175,12 @@
         <StackPanel Spacing="14">
           <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" IsVisible="{Binding Sync.IsConnected}" />
-              <Ellipse Width="8" Height="8" Fill="{DynamicResource FaintBrush}" IsVisible="{Binding !Sync.IsConnected}" />
-              <TextBlock Text="{Binding Sync.StatusText}" Classes="muted" />
+              <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsRealtimeIndicator}" />
+              <Ellipse Width="8" Height="8" Fill="{DynamicResource WarningBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsPollingIndicator}" />
+              <Ellipse Width="8" Height="8" Fill="{DynamicResource NegativeBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsOfflineIndicator}" />
+              <TextBlock Text="{Binding Sync.IndicatorText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <TextBlock Text="·" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding Sync.IsConfigured}" />
+              <TextBlock Text="{Binding Sync.StatusText}" Classes="muted" VerticalAlignment="Center" />
             </StackPanel>
             <TextBlock Text="{r:T ServerSection}" FontWeight="Bold" FontSize="15" />
           </DockPanel>
@@ -206,6 +209,23 @@
           </WrapPanel>
           <TextBlock Text="{Binding ServerMessage}" TextWrapping="Wrap" FontWeight="SemiBold"
                      IsVisible="{Binding ServerMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+          <!-- Bosqich 4: real-time (SignalR) va zaxira polling — saqlangan zahoti qo'llanadi -->
+          <StackPanel Spacing="8" IsVisible="{Binding IsServerConfigured}">
+            <TextBlock Text="{r:T RealtimeSection}" FontWeight="Bold" />
+            <CheckBox Content="{r:T RealtimeEnabledLabel}" IsChecked="{Binding RealtimeEnabled}" />
+            <CheckBox Content="{r:T PollingEnabledLabel}" IsChecked="{Binding PollingEnabled}" />
+            <StackPanel Spacing="8" Margin="28,0,0,0" IsEnabled="{Binding PollingEnabled}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="{r:T PollingIntervalLabel}" Classes="muted" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <NumericUpDown Value="{Binding PollingIntervalSeconds}" Minimum="{Binding MinPollingSeconds}" Maximum="{Binding MaxPollingSeconds}"
+                               Increment="5" FormatString="0" Width="140" />
+              </StackPanel>
+              <TextBlock Text="{Binding PollingIntervalHint}" Classes="muted" TextWrapping="Wrap" />
+              <CheckBox Content="{r:T PollingOnlyWhenDisconnectedLabel}" IsChecked="{Binding PollingOnlyWhenDisconnected}"
+                        IsEnabled="{Binding RealtimeEnabled}" />
+            </StackPanel>
+          </StackPanel>
 
           <StackPanel Spacing="4">
             <TextBlock Text="{r:T InstallationId}" Classes="muted" FontWeight="SemiBold" />

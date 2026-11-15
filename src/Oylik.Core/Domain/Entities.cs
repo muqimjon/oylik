@@ -218,6 +218,24 @@ public sealed class AppSettings
     /// </summary>
     public int TabelBase { get; set; }
 
+    // ---------- Bosqich 4: real-time (SignalR "turtki") + adaptiv polling ----------
+
+    /// <summary>SignalR huby orqali serverdagi o'zgarishni darhol bilish (o'chiq — faqat polling).</summary>
+    public bool RealtimeEnabled { get; set; } = true;
+
+    /// <summary>Zaxira polling (SignalR uzilganda — server qaytdimi + sinxron).</summary>
+    public bool PollingEnabled { get; set; } = true;
+
+    /// <summary>Polling oralig'i, soniya (<see cref="MinPollingSeconds"/>..<see cref="MaxPollingSeconds"/>).</summary>
+    public int PollingIntervalSeconds { get; set; } = DefaultPollingSeconds;
+
+    /// <summary>SignalR ulangan paytda tez polling to'xtaydi (faqat sekin xavfsizlik ritmi qoladi).</summary>
+    public bool PollingOnlyWhenDisconnected { get; set; } = true;
+
+    public const int DefaultPollingSeconds = 30;
+    public const int MinPollingSeconds = 5;
+    public const int MaxPollingSeconds = 3600;
+
     // ---------- Yuz terminali (Hikvision DS-K1Txxx, 2.3) ----------
 
     /// <summary>Terminal manzili, masalan http://192.168.1.2. null — terminal ishlatilmaydi (telefon ilovasi davomat manbai).</summary>

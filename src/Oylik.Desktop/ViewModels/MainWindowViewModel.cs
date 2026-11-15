@@ -24,7 +24,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Employees = new EmployeesViewModel(this);
         Periods = new PeriodsViewModel(this);
         Audit = new AuditViewModel(this);
-        Sync = new SyncService(service, RunDbAsync, IsAgentRunning);
+        Sync = new SyncService(service, RunDbAsync, IsAgentRunning) { AgentRealtime = () => Oylik.Data.Agent.AgentRealtimeFile.Read(Paths) };
         FaceTerminal = new FaceTerminalService(service, RunDbAsync, IsAgentRunning);
         Sync.EmployeesPulled = pulled => FaceTerminal.PushPulledEmployeesAsync(pulled.ForTerminal); // Bosqich 3
         Attendance = new AttendanceViewModel(this);
@@ -297,6 +297,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         if (changes is { Any: true })
             OnSynced();
+        if (Sync.IsAgentMode)
+            Sync.UpdateStatus(); // Bosqich 4: agentning real-time holati (🟢/🟡/🔴)
     }
 
     /// <summary>Mavzuni darhol qo'llash (App beradi).</summary>

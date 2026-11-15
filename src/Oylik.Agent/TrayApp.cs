@@ -99,7 +99,8 @@ public sealed class TrayApp(AppPaths paths, AgentStatusFeed feed, IHostApplicati
     /// <summary>Qisqa holat: terminal, bugungi voqealar, server (hali tick bo'lmasa — «Ishga tushmoqda…»).</summary>
     internal static IReadOnlyList<string> StatusLines(AgentStatus s) => s.UpdatedAt is null
         ? [Strings.AgentStarting]
-        : [Strings.AgentTerminalLine(s), Strings.AgentEventsToday(s.TodayEvents), Strings.AgentServerLine(s)];
+        : [Strings.AgentTerminalLine(s), Strings.AgentEventsToday(s.TodayEvents),
+           s.ServerConfigured ? $"{Strings.AgentServerLine(s)} · {Strings.AgentRealtimeLine(s)}" : Strings.AgentServerLine(s)];
 
     private void ShowStatus()
     {

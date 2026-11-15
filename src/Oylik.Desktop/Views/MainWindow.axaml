@@ -61,8 +61,9 @@
           </StackPanel>
           <TextBlock Text="{Binding BackupText}" Classes="muted" />
           <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding Sync.IsConfigured}">
-            <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsConnected}" />
-            <Ellipse Width="8" Height="8" Fill="{DynamicResource FaintBrush}" VerticalAlignment="Center" IsVisible="{Binding !Sync.IsConnected}" />
+            <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsRealtimeIndicator}" />
+            <Ellipse Width="8" Height="8" Fill="{DynamicResource WarningBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsPollingIndicator}" />
+            <Ellipse Width="8" Height="8" Fill="{DynamicResource NegativeBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsOfflineIndicator}" />
             <TextBlock Text="{Binding Sync.StatusText}" Classes="muted" TextWrapping="Wrap" MaxWidth="180" />
           </StackPanel>
         </StackPanel>

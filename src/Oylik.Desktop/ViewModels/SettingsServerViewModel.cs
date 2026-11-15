@@ -38,16 +38,64 @@ public sealed partial class SettingsViewModel
     public ObservableCollection<DeviceItem> Devices { get; } = [];
     public SyncService Sync => Main.Sync;
 
+    // ---------- Bosqich 4: real-time + polling ----------
+    [ObservableProperty] private bool _realtimeEnabled;
+    [ObservableProperty] private bool _pollingEnabled;
+    [ObservableProperty] private decimal? _pollingIntervalSeconds;
+    [ObservableProperty] private bool _pollingOnlyWhenDisconnected;
+
+    public int MinPollingSeconds => AppSettings.MinPollingSeconds;
+    public int MaxPollingSeconds => AppSettings.MaxPollingSeconds;
+    public string PollingIntervalHint => Strings.PollingIntervalRange(AppSettings.MinPollingSeconds, AppSettings.MaxPollingSeconds);
+
     private void LoadServer()
     {
-        LocalServerUrl = Main.Service.Settings.LocalServerUrl ?? "";
-        GlobalServerUrl = Main.Service.Settings.ServerUrl ?? "";
+        var s = Main.Service.Settings;
+        LocalServerUrl = s.LocalServerUrl ?? "";
+        GlobalServerUrl = s.ServerUrl ?? "";
+        RealtimeEnabled = s.RealtimeEnabled;
+        PollingEnabled = s.PollingEnabled;
+        PollingIntervalSeconds = s.PollingIntervalSeconds;
+        PollingOnlyWhenDisconnected = s.PollingOnlyWhenDisconnected;
+        Main.Sync.UpdateStatus(); // 🟢/🟡/🔴 va holat matni joriy sozlamaga mos
         RefreshServer();
+    }
+
+    partial void OnRealtimeEnabledChanged(bool value) => _ = SaveRealtimeAsync();
+    partial void OnPollingEnabledChanged(bool value) => _ = SaveRealtimeAsync();
+    partial void OnPollingIntervalSecondsChanged(decimal? value) => _ = SaveRealtimeAsync();
+    partial void OnPollingOnlyWhenDisconnectedChanged(bool value) => _ = SaveRealtimeAsync();
+
+    /// <summary>Darhol saqlanadi va qo'llanadi (sinxron → hub ochiladi/yopiladi, yangi ritm). Agent buni bazadan oladi.</summary>
+    public async Task SaveRealtimeAsync()
+    {
+        if (_loading || !Main.IsReady)
+            return;
+        var seconds = (int)Math.Clamp(PollingIntervalSeconds ?? AppSettings.DefaultPollingSeconds,
+            AppSettings.MinPollingSeconds, AppSettings.MaxPollingSeconds);
+        if (PollingIntervalSeconds != seconds)
+        {
+            PollingIntervalSeconds = seconds; // validatsiya: chegaradan tashqari/bo'sh — chegaraga (qayta chaqiriladi)
+            return;
+        }
+        var s = Main.Service.Settings;
+        if (s.RealtimeEnabled == RealtimeEnabled && s.PollingEnabled == PollingEnabled
+            && s.PollingIntervalSeconds == seconds && s.PollingOnlyWhenDisconnected == PollingOnlyWhenDisconnected)
+            return;
+        await Main.RunAsync(() => Main.Service.SaveSettingsAsync(x =>
+        {
+            x.RealtimeEnabled = RealtimeEnabled;
+            x.PollingEnabled = PollingEnabled;
+            x.PollingIntervalSeconds = seconds;
+            x.PollingOnlyWhenDisconnected = PollingOnlyWhenDisconnected;
+        }));
+        Main.Sync.ApplyPollingSettings();
     }
 
     public void RefreshServer()
     {
         IsServerConfigured = Main.Sync.IsConfigured;
+        OnPropertyChanged(nameof(PollingIntervalHint)); // til almashganda
         Devices.Clear();
         foreach (var d in Main.Service.Devices.OrderByDescending(d => d.IsActive).ThenBy(d => d.PairedAt))
             Devices.Add(new DeviceItem(d, DeactivateAsync));

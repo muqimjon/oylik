@@ -146,7 +146,10 @@ public sealed partial class SettingsViewModel
 {
     public ObservableCollection<ScheduleItem> ScheduleItems { get; } = [];
 
-    public IReadOnlyList<string> OvertimeOptions => [Strings.OvertimeNone, Strings.OvertimeMultiplier, Strings.OvertimeFixed];
+    /// <summary>Keshlangan — faqat til almashganda yangilanadi (har o'qishda yangi massiv SelectedIndex'ni Refresh paytida buzadi).</summary>
+    public IReadOnlyList<string> OvertimeOptions => _overtimeOptions ??= [Strings.OvertimeNone, Strings.OvertimeMultiplier, Strings.OvertimeFixed];
+
+    private IReadOnlyList<string>? _overtimeOptions;
 
     [ObservableProperty] private decimal? _lateGraceMinutes;
     [ObservableProperty] private decimal? _absentAfterMinutes;
@@ -173,6 +176,7 @@ public sealed partial class SettingsViewModel
     {
         foreach (var item in ScheduleItems)
             item.Refresh();
+        _overtimeOptions = null; // yangi til matnlari
         OnPropertyChanged(nameof(OvertimeOptions));
     }
 

@@ -124,6 +124,32 @@ public sealed record EventsPageResponse(IReadOnlyList<ServerEventDto> Events, lo
 
 public sealed record HealthResponse(string Status, DateTimeOffset ServerTime, string Version);
 
+// ---------- Real-time (SignalR "nudge-then-sync") — Bosqich 4 ----------
+
+/// <summary>Qaysi ma'lumot o'zgargani — klient shu bo'yicha (yoki hammasini) sinxronlaydi.</summary>
+public enum SyncTopic
+{
+    All = 0,
+    Events = 1,
+    Employees = 2,
+    Devices = 3,
+}
+
+/// <summary>
+/// SignalR "turtki": server o'rnatma guruhiga "o'zgarish bor" deb bildiradi; klient HAQIQIY ma'lumotni odatdagi HTTP
+/// kursor-sinxron bilan oladi (local-first, kursorli — transport uzilsa ham hech narsa yo'qolmaydi, faqat kechikadi).
+/// SignalR bu yerda yagona aloqa EMAS — tezlashtiruvchi; u yo'q bo'lsa adaptiv polling xuddi shu sinxronni chaqiradi.
+/// Ixtiyoriy <paramref name="Seq"/> — so'nggi voqea kursori (klient allaqachon shundan yangiroq bo'lsa, o'tkazib yuborishi mumkin).
+/// </summary>
+public sealed record SyncNudge(SyncTopic Topic, long? Seq = null);
+
+/// <summary>SignalR hub metod nomlari. Hozircha faqat server → klient (nudge); ma'lumot hubда tashilmaydi.</summary>
+public static class SyncHubMethods
+{
+    /// <summary>Server klientда chaqiradigan metod: argument — <see cref="SyncNudge"/>.</summary>
+    public const string Nudge = "Nudge";
+}
+
 // ---------- Umumiy ----------
 
 public static class Api
@@ -168,6 +194,9 @@ public static class Api
         public const string Events = "/api/attendance/events";
         public static string VoidEvent(Guid id) => $"/api/attendance/events/{id}/void";
         public const string Health = "/api/health";
+        /// <summary>Bosqich 4: real-time nudge huby (SignalR). Klient ApiKey'ni `access_token` query orqali beradi; server
+        /// uni o'rnatma guruhiga qo'shadi va o'zgarishda <see cref="SyncHubMethods.Nudge"/> ni chaqiradi.</summary>
+        public const string SyncHub = "/hubs/sync";
     }
 
     /// <summary>Barcha tomonlar bir xil JSON sozlamalaridan foydalanadi (camelCase, enum — matn).</summary>

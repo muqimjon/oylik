@@ -102,7 +102,7 @@ public static class Endpoints
     /// Mavjud o'rnatmaga ulanish (kalitsiz, kod + InstallationId). Muvaffaqiyatda: kod ishlatilgan, JoinCount+1 (monoton),
     /// YANGI alohida ApiKey va shu mashinaning tabel diapazoni. Xatolar PairDevice kabi: 400/409/410 (+429 — limiter).
     /// </summary>
-    private static async Task<IResult> JoinInstallation(JoinInstallationRequest req, ServerDb db, TimeProvider clock)
+    private static async Task<IResult> JoinInstallation(JoinInstallationRequest req, ServerDb db, TimeProvider clock, SyncNotifier sync)
     {
         var name = (req.Name ?? "").Trim();
         if (name.Length is 0 or > 200)
@@ -139,6 +139,7 @@ public static class Endpoints
             CreatedAt = now,
         });
         await db.SaveChangesAsync();
+        sync.Nudge(installation.Id, SyncTopic.Employees); // yangi zavod — umumiy ro'yxat (Bosqich 4)
         return Results.Ok(new JoinInstallationResponse(installation.Id, apiKey, ApiKey.TabelBaseOf(siteIndex)));
     }
 
@@ -160,7 +161,7 @@ public static class Endpoints
     }
 
     /// <summary>Bog'lash. InstallationId null bo'lsa (qo'lda kiritish) — o'rnatma faol kod bo'yicha topiladi. Kod bir martalik.</summary>
-    private static async Task<IResult> PairDevice(PairDeviceRequest req, ServerDb db, TimeProvider clock)
+    private static async Task<IResult> PairDevice(PairDeviceRequest req, ServerDb db, TimeProvider clock, SyncNotifier sync)
     {
         if (string.IsNullOrWhiteSpace(req.DeviceName) || req.DeviceName.Trim().Length > MaxNameLength)
             return Problem(StatusCodes.Status400BadRequest, "Qurilma nomi noto'g'ri.");
@@ -198,6 +199,7 @@ public static class Endpoints
         };
         db.Devices.Add(device);
         await db.SaveChangesAsync();
+        sync.Nudge(device.InstallationId, SyncTopic.Devices);
         return Results.Ok(new PairDeviceResponse(device.Id, token, device.InstallationId));
     }
 
@@ -213,14 +215,18 @@ public static class Endpoints
             .ToList());
     }
 
-    private static async Task<IResult> DeactivateDevice(Guid id, HttpContext http, ServerDb db)
+    private static async Task<IResult> DeactivateDevice(Guid id, HttpContext http, ServerDb db, SyncNotifier sync)
     {
         var caller = Caller.Get(http);
         var device = await db.Devices.FirstOrDefaultAsync(d => d.Id == id && d.InstallationId == caller.InstallationId);
         if (device is null)
             return Problem(StatusCodes.Status404NotFound, "Qurilma topilmadi.");
-        device.IsActive = false;
-        await db.SaveChangesAsync();
+        if (device.IsActive)
+        {
+            device.IsActive = false;
+            await db.SaveChangesAsync();
+            sync.Nudge(caller.InstallationId, SyncTopic.Devices);
+        }
         return Results.Ok(new DeviceDto(device.Id, device.Name, device.PairedAt, device.LastSeenAt, device.IsActive));
     }
 
@@ -230,7 +236,7 @@ public static class Endpoints
     /// <summary>H14: juftlik chegarasi yuqori chegarasi (sutkalik 28 s dan ortig'i bilan).</summary>
     private const int MaxShiftMinutesLimit = 48 * 60;
 
-    private static async Task<IResult> PutEmployees(List<EmployeeDto> items, HttpContext http, ServerDb db, TimeProvider clock)
+    private static async Task<IResult> PutEmployees(List<EmployeeDto> items, HttpContext http, ServerDb db, TimeProvider clock, SyncNotifier sync)
     {
         var caller = Caller.Get(http);
         if (items.Any(e => e.Id == Guid.Empty || string.IsNullOrWhiteSpace(e.FullName) || e.FullName.Trim().Length > MaxNameLength))
@@ -281,6 +287,8 @@ public static class Endpoints
         // Bosqich 3: upsert-only. Ro'yxatda yo'q xodim nofaol QILINMAYDI — bir o'rnatmaga bir nechta zavod (desktop) yozadi,
         // har biri faqat o'zi bilganini jo'natadi. Nofaol qilish faqat IsActive=false ni push qilish orqali.
         await db.SaveChangesAsync();
+        if (changed > 0)
+            sync.Nudge(caller.InstallationId, SyncTopic.Employees);
         return Results.Ok(new { changed });
     }
 
@@ -325,7 +333,7 @@ public static class Endpoints
     }
 
     /// <summary>Batch, Id bo'yicha idempotent. Telefon: DeviceId tokendan olinadi. Desktop: DeviceId = null.</summary>
-    private static async Task<IResult> PostEvents(List<AttendanceEventDto> items, HttpContext http, ServerDb db, TimeProvider clock, WriteGate gate)
+    private static async Task<IResult> PostEvents(List<AttendanceEventDto> items, HttpContext http, ServerDb db, TimeProvider clock, WriteGate gate, SyncNotifier sync)
     {
         var caller = Caller.Get(http);
         if (items.Count > Api.MaxEventsPageSize)
@@ -350,6 +358,7 @@ public static class Endpoints
             var now = clock.GetUtcNow();
             var accepted = new List<Guid>();
             var duplicate = new List<Guid>();
+            long lastSeq = 0;
             foreach (var dto in items)
             {
                 if (!existing.Add(dto.Id))
@@ -357,9 +366,10 @@ public static class Endpoints
                     duplicate.Add(dto.Id);
                     continue;
                 }
+                lastSeq = await NextSeqAsync(db);
                 db.Events.Add(new AttendanceEvent
                 {
-                    Seq = await NextSeqAsync(db),
+                    Seq = lastSeq,
                     Id = dto.Id,
                     InstallationId = caller.InstallationId,
                     EmployeeId = dto.EmployeeId,
@@ -371,6 +381,8 @@ public static class Endpoints
                 accepted.Add(dto.Id);
             }
             await db.SaveChangesAsync();
+            if (accepted.Count > 0)
+                sync.Nudge(caller.InstallationId, SyncTopic.Events, lastSeq);
             return Results.Ok(new PostEventsResponse(accepted, duplicate));
         }
         finally
@@ -380,7 +392,7 @@ public static class Endpoints
     }
 
     /// <summary>Bekor qilish: voqea o'chirilmaydi; yangi Seq oladi — boshqalar kursor orqali ko'radi. Takror chaqirish zararsiz.</summary>
-    private static async Task<IResult> VoidEvent(Guid id, VoidEventRequest req, HttpContext http, ServerDb db, TimeProvider clock, WriteGate gate)
+    private static async Task<IResult> VoidEvent(Guid id, VoidEventRequest req, HttpContext http, ServerDb db, TimeProvider clock, WriteGate gate, SyncNotifier sync)
     {
         var caller = Caller.Get(http);
         if (string.IsNullOrWhiteSpace(req.Reason) || req.Reason.Trim().Length > MaxReasonLength)
@@ -399,6 +411,7 @@ public static class Endpoints
                 e.VoidReason = req.Reason.Trim();
                 e.Seq = await NextSeqAsync(db);
                 await db.SaveChangesAsync();
+                sync.Nudge(caller.InstallationId, SyncTopic.Events, e.Seq);
             }
             return Results.Ok(e.ToDto());
         }

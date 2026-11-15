@@ -13,6 +13,16 @@ builder.Services.Configure<ServerOptions>(builder.Configuration.GetSection("Oyli
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<WriteGate>();
 builder.Services.AddProblemDetails();
+// Bosqich 4: real-time "turtki" (nudge-then-sync) — ma'lumot HTTP sinxron orqali, hub faqat "o'zgarish bor" deydi.
+builder.Services.AddSignalR().AddJsonProtocol(o =>
+{
+    var api = Api.Json;
+    o.PayloadSerializerOptions.PropertyNamingPolicy = api.PropertyNamingPolicy;
+    o.PayloadSerializerOptions.PropertyNameCaseInsensitive = api.PropertyNameCaseInsensitive;
+    foreach (var c in api.Converters)
+        o.PayloadSerializerOptions.Converters.Add(c);
+});
+builder.Services.AddSingleton<SyncNotifier>();
 
 // Baza: prod — PostgreSQL (default), testlar — SQLite (Oylik:Database=sqlite). Ulanish satri: ConnectionStrings:Oylik.
 var provider = ServerDb.ParseProvider(builder.Configuration["Oylik:Database"]);
@@ -94,7 +104,9 @@ app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseRateLimiter();
+app.UseSyncHubAuth();
 Endpoints.Map(app);
+app.MapHub<SyncHub>(Api.Routes.SyncHub);
 
 app.Run();
 

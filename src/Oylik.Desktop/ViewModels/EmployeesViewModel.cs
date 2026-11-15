@@ -186,7 +186,14 @@ public sealed partial class EmployeesViewModel(MainWindowViewModel main) : Obser
     /// <summary>Tarmoq katagi tanlovlari: Belgilanmagan + faol tarmoqlar (+ xodimi bor nofaol tarmoqlar).</summary>
     public IReadOnlyList<BranchOption> BranchChoices { get; private set; } = [];
 
-    public IReadOnlyList<string> PayModeChoices => [Strings.PayModeDaily, Strings.PayModeSchedule];
+    /// <summary>
+    /// Bitta (keshlangan) ro'yxat — faqat til almashganda yangilanadi. Har o'qishda yangi massiv bo'lsa, saqlashdan keyingi
+    /// qator Refresh'i ComboBox'ning ItemsSource'ini almashtiradi va u tanlov o'rtasida eski elementni qayta tanlab,
+    /// yangi qiymatni darhol eskisiga qaytarardi (hisob usuli birinchi urinishda «qabul qilinmas» edi).
+    /// </summary>
+    public IReadOnlyList<string> PayModeChoices => _payModeChoices ??= [Strings.PayModeDaily, Strings.PayModeSchedule];
+
+    private IReadOnlyList<string>? _payModeChoices;
 
     internal string ScheduleTextOf(Employee employee)
     {
@@ -276,6 +283,7 @@ public sealed partial class EmployeesViewModel(MainWindowViewModel main) : Obser
         RefreshCounts();
         foreach (var option in BranchChoices)
             option.RefreshTexts();
+        _payModeChoices = null; // yangi til matnlari
         OnPropertyChanged(nameof(PayModeChoices));
         foreach (var row in Rows)
             row.Refresh();
