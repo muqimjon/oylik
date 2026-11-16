@@ -10,6 +10,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        NativeWindowIcon.Attach(this); // taskbar: exe ikonasi tizim o'lchamida (Avalonia 24 px ICON_BIG o'rniga)
         // Kirish ekrani ochilganda — kursor darhol PIN maydonida.
         LoginOverlay.PropertyChanged += (_, e) =>
         {

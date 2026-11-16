@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Oylik.Contracts;
 
@@ -34,7 +33,9 @@ public sealed class TestServer(string? postgres = null) : WebApplicationFactory<
         {
             Directory.CreateDirectory(_dir);
             builder.UseSetting("Oylik:Database", "sqlite");
-            builder.UseSetting("ConnectionStrings:Oylik", $"Data Source={Path.Combine(_dir, "server.db")}");
+            // Pooling=False: boshqa test klasslari (parallel) SqliteConnection.ClearAllPools() chaqiradi — u hovuzdagi ulanishni
+            // shu server so'rovi ishlatayotgan paytda yopib qo'yardi (ObjectDisposedException: SQLitePCL.sqlite3 → 500, flaky).
+            builder.UseSetting("ConnectionStrings:Oylik", $"Data Source={Path.Combine(_dir, "server.db")};Pooling=False");
         }
         else
         {
@@ -47,8 +48,7 @@ public sealed class TestServer(string? postgres = null) : WebApplicationFactory<
 
     protected override void Dispose(bool disposing)
     {
-        base.Dispose(disposing);
-        SqliteConnection.ClearAllPools();
+        base.Dispose(disposing); // hovuzsiz — fayl ulanish yopilganda bo'shaydi (global ClearAllPools kerak emas)
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
     }
 
