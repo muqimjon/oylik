@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Oylik.Data;
 using Oylik.Data.Agent;
 using Oylik.Desktop.Resources;
@@ -14,6 +16,9 @@ namespace Oylik.Agent;
 /// ulanish — JOIN; yangi ro'yxatdan o'tish agentda yo'q) va Terminal (manzil, parol, ☑ o'qilsin, ☑ tasdiq → Tekshirish/Saqlash).
 /// Mantiq — <see cref="AgentSettingsModel"/> (UI'siz, testlanadi); bu oyna faqat maydonlar va matnlar. Har saqlashdan keyin
 /// <paramref name="saved"/> chaqiriladi — worker darhol tick qiladi, agent yangi sozlama bilan ishlaydi.
+/// Ekran: oyna ish maydonidan (taskbar'siz, DPI hisobga olingan) baland bo'lmaydi — maydonlar scroll ichida, tugmalar
+/// (Ulanish / Manzillarni saqlash / Tekshirish / Saqlash / Yopish) va natija xabari pastdagi doimiy panelda; yuklangach ish
+/// maydoni markazida (1366×768 da ham «Ulanish» ko'rinadi — mijoz noutbuki).
 /// </summary>
 public sealed class SettingsWindow : Window
 {
@@ -44,9 +49,21 @@ public sealed class SettingsWindow : Window
     private readonly Button _save = new();
     private readonly TextBlock _terminalMessage = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
 
-    private readonly Button _close = new() { HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly Button _close = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
     private readonly StackPanel _body = new() { Spacing = 14 };
     private readonly TextBlock _loading = new() { Opacity = 0.7 };
+
+    // Pastki doimiy panel: varaqqa qarab tugmalar + natija xabari (scroll faqat maydonlar ustida)
+    private readonly StackPanel _serverActions = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+    private readonly StackPanel _terminalActions = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+    private readonly Border _footer = new() { IsVisible = false };
+    private bool _placed;
+
+    /// <summary>Ekran chetidan bo'sh joy (har tomonda), DIP — oyna balandligi ish maydonidan 2× shuncha kam.</summary>
+    public const double ScreenMargin = 20;
+
+    /// <summary>Test/snapshot: monitor o'rniga shu ish maydoni (DIP) — kichik ekranni simulyatsiya qilish.</summary>
+    public Rect? WorkingAreaOverride { get; set; }
 
     /// <param name="language">Snapshot uchun: bazadagi til o'rniga shu til. null — bazadagi (desktop tanlagan) til.</param>
     public SettingsWindow(AgentStore store, Action saved, UiLanguage? language = null)
@@ -71,10 +88,85 @@ public sealed class SettingsWindow : Window
 
         _loading.Text = Strings.AgentSettingsLoading;
         _body.Children.Add(_loading);
-        Content = new ScrollViewer
+        _serverActions.Children.Add(_join);
+        _serverActions.Children.Add(_saveUrls);
+        _terminalActions.Children.Add(_test);
+        _terminalActions.Children.Add(_save);
+        var actions = new DockPanel();
+        DockPanel.SetDock(_close, Dock.Right);
+        actions.Children.Add(_close);
+        actions.Children.Add(new StackPanel { Spacing = 8, Children = { _serverActions, _terminalActions } });
+        _footer.Padding = new Thickness(16, 10, 16, 12);
+        _footer.BorderThickness = new Thickness(0, 1, 0, 0);
+        _footer.BorderBrush = new SolidColorBrush(Color.FromArgb(48, 128, 128, 128));
+        _footer.Child = new StackPanel { Spacing = 8, Children = { actions, _serverMessage, _terminalMessage } };
+        DockPanel.SetDock(_footer, Dock.Bottom);
+        var scroll = new ScrollViewer
         {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Content = new Border { Padding = new Thickness(16, 10, 16, 14), Child = _body },
         };
+        Content = new DockPanel { Children = { _footer, scroll } };
+        Opened += (_, _) => FitToScreen();
+        SizeChanged += (_, _) =>
+        {
+            if (_placed)
+                KeepInside(); // varaq almashganda balandlik o'zgaradi — oyna ish maydonidan chiqmasin
+        };
+    }
+
+    /// <summary>Oyna turgan monitorning ish maydoni (taskbar'siz) — DIP'da; test/snapshot'da <see cref="WorkingAreaOverride"/>.</summary>
+    private Rect? WorkingArea()
+    {
+        if (WorkingAreaOverride is { } fixedArea)
+            return fixedArea;
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        if (screen is null)
+            return null;
+        var s = screen.Scaling;
+        var wa = screen.WorkingArea;
+        return new Rect(wa.X / s, wa.Y / s, wa.Width / s, wa.Height / s);
+    }
+
+    /// <summary>Balandlik/kenglik chegarasi — ish maydonidan oshmaydi (balandlik kontentdan, sig'masa maydonlar scroll bo'ladi).</summary>
+    private void FitToScreen()
+    {
+        if (WorkingArea() is not { } area)
+            return;
+        MaxHeight = Math.Max(240, area.Height - 2 * ScreenMargin);
+        MaxWidth = Math.Max(320, area.Width - 2 * ScreenMargin);
+        if (Width > MaxWidth)
+            Width = MaxWidth;
+    }
+
+    private double PositionScaling => WorkingAreaOverride is null ? DesktopScaling : 1;
+
+    /// <summary>Yuklangach (haqiqiy balandlik ma'lum) — ish maydoni markaziga; keyin faqat ichida ushlab turiladi.</summary>
+    private void CenterInWorkingArea()
+    {
+        if (WorkingArea() is not { } area)
+            return;
+        var frame = FrameSize ?? ClientSize;
+        var s = PositionScaling;
+        var x = area.X + Math.Max(0, (area.Width - frame.Width) / 2);
+        var y = area.Y + Math.Max(0, (area.Height - frame.Height) / 2);
+        Position = new PixelPoint((int)Math.Round(x * s), (int)Math.Round(y * s));
+        _placed = true;
+    }
+
+    /// <summary>Oyna ish maydonidan chiqib ketgan bo'lsa — ichiga suriladi.</summary>
+    private void KeepInside()
+    {
+        if (WorkingArea() is not { } area)
+            return;
+        var frame = FrameSize ?? ClientSize;
+        var s = PositionScaling;
+        var x = Math.Clamp(Position.X / s, area.X, Math.Max(area.X, area.Right - frame.Width));
+        var y = Math.Clamp(Position.Y / s, area.Y, Math.Max(area.Y, area.Bottom - frame.Height));
+        var target = new PixelPoint((int)Math.Round(x * s), (int)Math.Round(y * s));
+        if (target != Position)
+            Position = target;
     }
 
     private static TextBlock Hint(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Opacity = 0.7, FontSize = 12 };
@@ -119,23 +211,28 @@ public sealed class SettingsWindow : Window
             Field(Strings.JoinInstallationIdLabel, _mainId),
             Field(Strings.JoinCodeLabel, _code),
             Hint(Strings.AgentJoinCodeHint),
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _join, _saveUrls } },
-            Hint(Strings.AgentServerUrlsHint),
-            _serverMessage));
+            Hint(Strings.AgentServerUrlsHint)));
         tabs.Items.Add(Section(Strings.AgentTabTerminal, Strings.TerminalSection,
             Hint(Strings.AgentSettingsTerminalHint),
             Field(Strings.TerminalUrlLabel, _terminalUrl),
             Field(Strings.TerminalPasswordLabel, _terminalPassword),
             Hint(Strings.AgentTerminalPasswordKept),
             _terminalEnabled,
-            _terminalConfirm,
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _test, _save } },
-            _terminalMessage));
+            _terminalConfirm));
         // Server ulangan bo'lsa odatda terminal sozlanadi — o'sha varaq ochiq.
         tabs.SelectedIndex = _model.Current is { ServerConfigured: true, ApiKeyUnreadable: false } ? 1 : 0;
+        tabs.SelectionChanged += (_, _) => ShowActionsFor(tabs.SelectedIndex);
+        ShowActionsFor(tabs.SelectedIndex);
 
         _body.Children.Add(tabs);
-        _body.Children.Add(_close);
+        _footer.IsVisible = true;
+    }
+
+    /// <summary>Pastki panelda faqat ochiq varaqning tugmalari va xabari.</summary>
+    private void ShowActionsFor(int tab)
+    {
+        _serverActions.IsVisible = _serverMessage.IsVisible = tab == 0;
+        _terminalActions.IsVisible = _terminalMessage.IsVisible = tab == 1;
     }
 
     /// <summary>Baza o'qilib maydonlar to'ldirildi (yoki xato chiqdi) — snapshot shuni kutadi.</summary>
@@ -157,6 +254,8 @@ public sealed class SettingsWindow : Window
             BuildLayout();
             Title = Strings.AgentSettingsTitle;
             Apply(s);
+            // SizeToContent yangi balandlikni layout'dan keyin beradi — markazlash o'shanda.
+            Dispatcher.UIThread.Post(CenterInWorkingArea, DispatcherPriority.Loaded);
         }
         finally
         {
@@ -376,7 +475,7 @@ public sealed class SettingsWindow : Window
             if (_body.Children.Contains(_loading))
                 _loading.Text = text;
             else
-                _terminalMessage.Text = text;
+                (_serverMessage.IsVisible ? _serverMessage : _terminalMessage).Text = text;
             SetBusy(false);
         }
     }

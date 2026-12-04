@@ -16,5 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Oylik.Desktop\Oylik.Desktop.csproj" />
+    <!-- Agent oynasi testlari (headless). Strings.cs ikkala assembly'da bor — alias orqali to'qnashmaydi. -->
+    <ProjectReference Include="..\..\src\Oylik.Agent\Oylik.Agent.csproj" Aliases="agent" />
   </ItemGroup>
 </Project>
