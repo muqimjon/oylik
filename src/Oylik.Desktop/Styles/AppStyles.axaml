@@ -238,6 +238,12 @@
   </Style>
   <Style Selector="DataGrid.payroll DataGridCell.name">
     <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="ToolTip.Tip" Value="{ReflectionBinding NameText}" />
+  </Style>
+  <!-- Ism bitta qatorda: tor ustunda «…», to'liq ism ToolTip'da -->
+  <Style Selector="DataGrid.payroll DataGridCell.name TextBlock">
+    <Setter Property="TextWrapping" Value="NoWrap" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
   </Style>
   <Style Selector="DataGrid.payroll DataGridCell.advancecell">
     <Setter Property="Cursor" Value="Hand" />

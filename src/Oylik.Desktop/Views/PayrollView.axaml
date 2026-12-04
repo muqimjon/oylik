@@ -157,12 +157,12 @@
                   VerticalGridLinesBrush="{DynamicResource GridLineVBrush}">
           <DataGrid.Columns>
             <DataGridTextColumn Header="{x:Static r:Strings.ColNo}" Binding="{Binding No}" IsReadOnly="True" Width="50" CellStyleClasses="center" />
-            <DataGridTextColumn Header="{x:Static r:Strings.ColSalary}" Binding="{Binding SalaryText, UpdateSourceTrigger=LostFocus}" Width="130" CellStyleClasses="num" />
-            <DataGridTextColumn Header="{x:Static r:Strings.ColName}" Binding="{Binding NameText, UpdateSourceTrigger=LostFocus}" Width="*" CellStyleClasses="name" />
-            <DataGridTextColumn Header="{x:Static r:Strings.ColDaily}" Binding="{Binding DailyText, UpdateSourceTrigger=LostFocus}" Width="120" CellStyleClasses="num daily schedtip" />
-            <DataGridTextColumn Header="{x:Static r:Strings.ColDays}" Binding="{Binding DaysText, UpdateSourceTrigger=LostFocus}" Width="80" CellStyleClasses="num schedtip" />
+            <DataGridTextColumn Header="{x:Static r:Strings.ColSalary}" Binding="{Binding SalaryText, UpdateSourceTrigger=LostFocus}" Width="106" CellStyleClasses="num" />
+            <DataGridTextColumn Header="{x:Static r:Strings.ColName}" Binding="{Binding NameText, UpdateSourceTrigger=LostFocus}" Width="*" MinWidth="180" CellStyleClasses="name" />
+            <DataGridTextColumn Header="{x:Static r:Strings.ColDaily}" Binding="{Binding DailyText, UpdateSourceTrigger=LostFocus}" Width="92" CellStyleClasses="num daily schedtip" />
+            <DataGridTextColumn Header="{x:Static r:Strings.ColDays}" Binding="{Binding DaysText, UpdateSourceTrigger=LostFocus}" Width="78" CellStyleClasses="num schedtip" />
             <!-- A9: Kun yonida davomat maslahati; bosilsa [Ko'chirish]. Davomat bo'lmasa yashirin. -->
-            <DataGridTemplateColumn Header="{r:T ColAttendance}" Tag="attendance" Width="110" IsReadOnly="True" IsVisible="False">
+            <DataGridTemplateColumn Header="{r:T ColAttendance}" Tag="attendance" Width="96" IsReadOnly="True" IsVisible="False">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="vm:PayrollRowViewModel">
                   <Button Classes="link attendance" Classes.same="{Binding AttendanceMatches}" HorizontalAlignment="Left" Margin="8,0,0,0"
@@ -178,8 +178,8 @@
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
-            <DataGridTextColumn Header="{x:Static r:Strings.ColTotal}" Binding="{Binding TotalText}" IsReadOnly="True" Width="140" CellStyleClasses="num computed schedtip" />
-            <DataGridTemplateColumn Header="{x:Static r:Strings.ColAdvance}" Width="150" IsReadOnly="True" CellStyleClasses="num advancecell">
+            <DataGridTextColumn Header="{x:Static r:Strings.ColTotal}" Binding="{Binding TotalText}" IsReadOnly="True" Width="106" CellStyleClasses="num computed schedtip" />
+            <DataGridTemplateColumn Header="{x:Static r:Strings.ColAdvance}" Width="118" IsReadOnly="True" CellStyleClasses="num advancecell">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="vm:PayrollRowViewModel">
                   <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Margin="0,0,12,0"
@@ -192,8 +192,9 @@
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
-            <DataGridTextColumn Header="{x:Static r:Strings.ColRemainder}" Binding="{Binding RemainderText}" IsReadOnly="True" Width="140" CellStyleClasses="num computed remainder" />
-            <DataGridTemplateColumn Width="76" IsReadOnly="True">
+            <DataGridTextColumn Header="{x:Static r:Strings.ColRemainder}" Binding="{Binding RemainderText}" IsReadOnly="True" Width="106" CellStyleClasses="num computed remainder" />
+            <!-- Qat'iy ustunlar matn o'lchovi bo'yicha (NotoSans 14 + ~34 katak chrome; «20 000 000», «143:30», «qarz 2 350 003»): 1280 oynada Ism ≥ 180, gorizontal scroll yo'q (Davomat ko'rinsa ham) -->
+            <DataGridTemplateColumn Width="62" IsReadOnly="True">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="vm:PayrollRowViewModel">
                   <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">

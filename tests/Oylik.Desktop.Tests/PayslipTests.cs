@@ -355,8 +355,9 @@ public sealed class PayslipTests : IAsyncLifetime
         var guardRow = _main.Payroll.Rows.Single(r => r.Employee == _guard);
         guardRow.Mark.Should().NotBeNull();
         guardRow.NameBackground.Should().Be(AttendanceBrushes.NameAbsent);
-        guardRow.NameTip.Should().Be(Strings.StatusAbsent);
+        guardRow.NameTip.Should().Be($"Гайрат\n{Strings.StatusAbsent}");
         _main.Payroll.Rows.Single(r => r.Employee == _office).Mark.Should().BeNull();
+        _main.Payroll.Rows.Single(r => r.Employee == _office).NameTip.Should().Be(_office.FullName, "belgisiz — to'liq ism");
 
         _main.Attendance.Month = _oct.Key;
         await _main.Attendance.LoadAsync();

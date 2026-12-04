@@ -55,7 +55,8 @@ public sealed partial class PayrollRowViewModel(PayrollViewModel parent, Payroll
 
     /// <summary>Belgi yo'q — Transparent (null emas): null fonli katak hit-test qilinmaydi va bosish qatorni tanlamas edi.</summary>
     public IBrush NameBackground => Mark?.Background ?? Brushes.Transparent;
-    public string? NameTip => Mark?.Tip;
+    /// <summary>Ism katagi ToolTip'i: to'liq ism (tor ustunda «…» bilan qisqargan bo'lishi mumkin) + H12 belgisi bo'lsa — izohi.</summary>
+    public string NameTip => Mark is { } m ? $"{Employee.FullName}\n{m.Tip}" : Employee.FullName;
 
     public string SalaryText
     {

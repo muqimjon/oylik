@@ -43,9 +43,9 @@
           <!-- H13.10: doimiy tabel raqami -->
           <DataGridTextColumn Header="{r:T ColTabelNo}" Binding="{Binding TabelNo}" IsReadOnly="True" Width="84" CellStyleClasses="center" x:DataType="vm:EmployeeRowViewModel"
                               Tag="sort-tabel" CanUserSort="True" />
-          <DataGridTextColumn Header="{r:T FieldName}" Binding="{Binding NameText, UpdateSourceTrigger=LostFocus}" Width="2*" CellStyleClasses="name" x:DataType="vm:EmployeeRowViewModel"
+          <DataGridTextColumn Header="{r:T FieldName}" Binding="{Binding NameText, UpdateSourceTrigger=LostFocus}" Width="2*" MinWidth="200" CellStyleClasses="name" x:DataType="vm:EmployeeRowViewModel"
                               Tag="sort-name" CanUserSort="True" />
-          <DataGridTemplateColumn Header="{r:T ColBranch}" Width="150">
+          <DataGridTemplateColumn Header="{r:T ColBranch}" Width="155">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="vm:EmployeeRowViewModel">
                 <ComboBox Classes="cell" ItemsSource="{Binding BranchChoices}" SelectedItem="{Binding Branch}">
@@ -58,19 +58,19 @@
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
-          <DataGridTextColumn Header="{r:T Note}" Binding="{Binding NoteText, UpdateSourceTrigger=LostFocus}" Width="120" x:DataType="vm:EmployeeRowViewModel" />
+          <DataGridTextColumn Header="{r:T Note}" Binding="{Binding NoteText, UpdateSourceTrigger=LostFocus}" Width="*" MinWidth="80" x:DataType="vm:EmployeeRowViewModel" />
           <!-- Bosqich 1: Tag="salary" — Qorovul'da yashirin (EmployeesView.axaml.cs) -->
-          <DataGridTextColumn Tag="salary" Header="{r:T FieldSalary}" Binding="{Binding SalaryText, UpdateSourceTrigger=LostFocus}" Width="130" CellStyleClasses="num" x:DataType="vm:EmployeeRowViewModel" />
+          <DataGridTextColumn Tag="salary" Header="{r:T FieldSalary}" Binding="{Binding SalaryText, UpdateSourceTrigger=LostFocus}" Width="120" CellStyleClasses="num" x:DataType="vm:EmployeeRowViewModel" />
           <DataGridTextColumn Tag="salary" Header="{r:T FieldDaily}" Binding="{Binding DailyText, UpdateSourceTrigger=LostFocus}" Width="130" CellStyleClasses="num daily" x:DataType="vm:EmployeeRowViewModel" />
           <!-- 4.3: hisob usuli va jadval (5.10) -->
-          <DataGridTemplateColumn Tag="salary" Header="{r:T ColPayMode}" Width="140">
+          <DataGridTemplateColumn Tag="salary" Header="{r:T ColPayMode}" Width="160">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="vm:EmployeeRowViewModel">
                 <ComboBox Classes="cell" ItemsSource="{Binding PayModeChoices}" SelectedIndex="{Binding PayModeIndex}" />
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
-          <DataGridTemplateColumn Header="{r:T ColSchedule}" Width="190">
+          <DataGridTemplateColumn Header="{r:T ColSchedule}" Width="1.2*" MinWidth="120">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="vm:EmployeeRowViewModel">
                 <Button Classes="link schedule" Margin="12,0" HorizontalAlignment="Left" VerticalAlignment="Center"
@@ -81,7 +81,7 @@
               </DataTemplate>
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
-          <DataGridTemplateColumn Header="{r:T ColStatus}" Width="110">
+          <DataGridTemplateColumn Header="{r:T ColStatus}" Width="100">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="vm:EmployeeRowViewModel">
                 <CheckBox IsChecked="{Binding IsActive}" Content="{r:T IsActive}" Margin="12,0,0,0" VerticalAlignment="Center" />
@@ -89,7 +89,7 @@
             </DataGridTemplateColumn.CellTemplate>
           </DataGridTemplateColumn>
           <!-- Kam ishlatiladigan amallar: Kunlikni avtomatik qilish (qo'lda bo'lsa), o'chirish (tarixi bo'lmasa) -->
-          <DataGridTemplateColumn Width="120" IsReadOnly="True">
+          <DataGridTemplateColumn Width="100" IsReadOnly="True">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="vm:EmployeeRowViewModel">
                 <StackPanel Orientation="Horizontal" Spacing="12" Margin="12,0" VerticalAlignment="Center">
