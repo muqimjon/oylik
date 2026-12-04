@@ -874,7 +874,7 @@ public static partial class Strings
     public static string LateGrace => L("Kechikishga ruxsat, daq", "Допустимое опоздание, мин");
     public static string AbsentAfter => L("«Kelmadi» — smena boshidan, daq", "«Не пришёл» — от начала смены, мин");
     public static string OvertimePolicyLabel => L("Ortiqcha ish", "Сверхурочные");
-    public static string OvertimeNone => L("To'lanmaydi (faqat ko'rsatiladi)", "Не оплачиваются (только учёт)");
+    public static string OvertimeNone => L("To'lanmaydi (faqat hisob)", "Не оплачиваются (только учёт)");
     public static string OvertimeMultiplier => L("Koeffitsient × soatlik stavka", "Коэффициент × часовая ставка");
     public static string OvertimeFixed => L("Belgilangan, so'm/soat", "Фиксированно, сум/час");
     public static string OvertimeValueLabel => L("Koeffitsient yoki so'm/soat", "Коэффициент или сум/час");

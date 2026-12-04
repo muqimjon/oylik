@@ -123,7 +123,8 @@
 
           <TextBlock Text="{r:T PolicySection}" FontWeight="Bold" Margin="0,8,0,0" />
           <TextBlock Text="{r:T PolicyHint}" Classes="muted" TextWrapping="Wrap" />
-          <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="12">
+          <!-- Ustunlar: eng uzun matnlar (3 til, NotoSans) sig'adi — «Ortiqcha ish» ro'yxati eng keng (matn + ~45 px ComboBox chrome). -->
+          <Grid ColumnDefinitions="*,1.32*,1.48*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="12">
             <StackPanel Spacing="4">
               <TextBlock Text="{r:T LateGrace}" Classes="muted" FontWeight="SemiBold" />
               <NumericUpDown Value="{Binding LateGraceMinutes}" Minimum="0" Maximum="180" Increment="1" FormatString="0" />
@@ -134,7 +135,8 @@
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="4">
               <TextBlock Text="{r:T OvertimePolicyLabel}" Classes="muted" FontWeight="SemiBold" />
-              <ComboBox ItemsSource="{Binding OvertimeOptions}" SelectedIndex="{Binding OvertimePolicyIndex}" HorizontalAlignment="Stretch" />
+              <ComboBox Name="OvertimePolicyBox" ItemsSource="{Binding OvertimeOptions}" SelectedIndex="{Binding OvertimePolicyIndex}" HorizontalAlignment="Stretch"
+                        ToolTip.Tip="{Binding $self.SelectedItem}" />
             </StackPanel>
             <StackPanel Grid.Row="1" Spacing="4">
               <TextBlock Text="{r:T GreenPercent}" Classes="muted" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />

@@ -9,6 +9,15 @@
                 Width="520" SizeToContent="Height" CanResize="False"
                 WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
   <!-- 5.10 / H1: ish jadvali shabloni -->
+  <v:DialogWindow.Styles>
+    <!-- Tur almashganda oyna balandligi sakramasin: ikkala variant bir katakda o'lchanadi (balandlik — kattasi),
+         yashiringani ko'rinmaydi, bosilmaydi va Tab bilan fokus olmaydi. -->
+    <Style Selector="Panel#KindPanel > :is(Control).hidden">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="IsEnabled" Value="False" />
+    </Style>
+  </v:DialogWindow.Styles>
   <StackPanel Margin="24" Spacing="14">
     <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="Bold" />
     <StackPanel Spacing="4">
@@ -23,7 +32,8 @@
       </StackPanel>
     </Border>
 
-    <ItemsControl ItemsSource="{Binding Days}" IsVisible="{Binding IsWeekly}">
+    <Panel x:Name="KindPanel">
+    <ItemsControl x:Name="WeekDaysPanel" ItemsSource="{Binding Days}" Classes.hidden="{Binding !IsWeekly}" VerticalAlignment="Top">
       <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate>
           <StackPanel Orientation="Horizontal" Spacing="6" />
@@ -36,7 +46,7 @@
       </ItemsControl.ItemTemplate>
     </ItemsControl>
 
-    <Grid ColumnDefinitions="*,*" ColumnSpacing="12" IsVisible="{Binding IsCycle}">
+    <Grid x:Name="CyclePanel" ColumnDefinitions="*,*" ColumnSpacing="12" Classes.hidden="{Binding !IsCycle}" VerticalAlignment="Top">
       <StackPanel Spacing="4">
         <TextBlock Text="{r:T FieldWorkDays}" Classes="muted" FontWeight="SemiBold" />
         <NumericUpDown Value="{Binding WorkDays}" Minimum="1" Maximum="30" Increment="1" FormatString="0" />
@@ -46,6 +56,7 @@
         <NumericUpDown Value="{Binding OffDays}" Minimum="0" Maximum="30" Increment="1" FormatString="0" />
       </StackPanel>
     </Grid>
+    </Panel>
 
     <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
       <StackPanel Spacing="4">
