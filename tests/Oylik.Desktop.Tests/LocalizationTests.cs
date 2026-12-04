@@ -186,6 +186,44 @@ public sealed partial class LocalizationTests : IDisposable
         leftovers.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// Lotin o'zbek matnida kirill harf yo'q (masalan «olingunча» — «ч» adashib kirgan). Kirill — faqat atayin:
+    /// namunaviy parametrlar (ism «Олим», jadval nomi «Қоровул», import xatosi qiymati «абв»), Excel ustun sarlavhalari (mijoz shabloni bilan bir xil) va boshqa ro'yxatdagilar.
+    /// </summary>
+    [Fact]
+    public void Latin_uzbek_texts_have_no_cyrillic_letters()
+    {
+        Strings.SetLanguage(UiLanguage.UzLatn);
+        var leftovers = AllTexts()
+            .Select(t => (t.Key, Remaining: AllowedCyrillic().Replace(t.Text ?? "", "")))
+            .Where(t => AnyCyrillic().IsMatch(t.Remaining))
+            .Select(t => $"{t.Key}: {t.Remaining}");
+        leftovers.Should().BeEmpty();
+    }
+
+    /// <summary>Bitta so'z ichida lotin va kirill aralash bo'lmasin — har uchala tilda (ko'zga ko'rinmaydigan xato). «Excel'дан» — apostrof so'zni ajratadi.</summary>
+    [Theory]
+    [MemberData(nameof(Languages))]
+    public void No_word_mixes_latin_and_cyrillic_letters(UiLanguage language)
+    {
+        Strings.SetLanguage(language);
+        var mixed = AllTexts()
+            .SelectMany(t => Words().Matches(t.Text ?? "").Select(w => (t.Key, Word: w.Value)))
+            .Where(w => AnyLatin().IsMatch(w.Word) && AnyCyrillic().IsMatch(w.Word))
+            .Select(w => $"{w.Key}: {w.Word}");
+        mixed.Should().BeEmpty();
+    }
+
+    [GeneratedRegex(@"[\p{IsCyrillic}]")]
+    private static partial Regex AnyCyrillic();
+
+    [GeneratedRegex(@"\p{L}+")]
+    private static partial Regex Words();
+
+    /// <summary>Lotin o'zbek matnida atayin kirill: namunaviy ism parametri va Excel sarlavhalari (<see cref="Strings.ColName"/> va h.k.).</summary>
+    [GeneratedRegex(@"Олим|Қоровул|абв|№|Ишчилар|Оклад|Сумма|Кун|Жами|Аванс|Колдик")]
+    private static partial Regex AllowedCyrillic();
+
     [Fact]
     public void Russian_differs_from_uzbek_and_domain_errors_are_translated()
     {

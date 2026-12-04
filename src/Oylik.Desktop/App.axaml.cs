@@ -62,12 +62,7 @@ public partial class App : Application
                 await main.InitializeAsync();
                 Log.Information("Baza ochildi: {Path}", AppPaths.Default.Database);
                 if (desktop.Args is { } args && Array.IndexOf(args, "--seed") is var si and >= 0 && si + 1 < args.Length)
-                {
-                    await SeedAsync(main, args[si + 1]);
-                    await SeedSchedulesAsync(main);
-                    await SeedAttendanceAsync(main);
-                    SeedTerminal(main);
-                }
+                    await SeedDemoAsync(main, args[si + 1]);
                 if (SnapshotArgs(desktop.Args) is { } snapshot)
                     await TakeSnapshotsAsync(desktop, window, main, snapshot);
             };
@@ -254,6 +249,15 @@ public partial class App : Application
     /// Demo: shablondan 57 xodim. Iyul, Avgust, Sentyabr to'liq to'ldirilib yopiladi (qarzdorlar keyingi oyga o'tadi),
     /// Oktabr ochiq — 9-sanagacha. Faqat baza bo'sh bo'lsa ishlaydi.
     /// </summary>
+    /// <summary><c>--seed</c>: demo baza (Excel import, jadvallar, davomat, terminal). Testlar ham shu holatni ishlatadi.</summary>
+    public static async Task SeedDemoAsync(MainWindowViewModel main, string xlsx)
+    {
+        await SeedAsync(main, xlsx);
+        await SeedSchedulesAsync(main);
+        await SeedAttendanceAsync(main);
+        SeedTerminal(main);
+    }
+
     private static async Task SeedAsync(MainWindowViewModel main, string xlsx)
     {
         var service = main.Service;

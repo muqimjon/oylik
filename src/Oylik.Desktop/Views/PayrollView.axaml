@@ -19,6 +19,10 @@
       <Setter Property="Background" Value="{Binding NameBackground}" />
       <Setter Property="ToolTip.Tip" Value="{Binding NameTip}" />
     </Style>
+    <!-- Raqamli kataklar: chekka 10 px (tahrir TextBox'i Padding 10,0 bilan bir xil; tema 16 beradi) — ustunlar torroq, 1280 da scroll yo'q -->
+    <Style Selector="DataGrid.payroll DataGridCell.num TextBlock#CellTextBlock">
+      <Setter Property="Margin" Value="10,0" />
+    </Style>
   </UserControl.Styles>
 
   <UserControl.KeyBindings>
@@ -157,10 +161,10 @@
                   VerticalGridLinesBrush="{DynamicResource GridLineVBrush}">
           <DataGrid.Columns>
             <DataGridTextColumn Header="{x:Static r:Strings.ColNo}" Binding="{Binding No}" IsReadOnly="True" Width="50" CellStyleClasses="center" />
-            <DataGridTextColumn Header="{x:Static r:Strings.ColSalary}" Binding="{Binding SalaryText, UpdateSourceTrigger=LostFocus}" Width="106" CellStyleClasses="num" />
+            <DataGridTextColumn Header="{x:Static r:Strings.ColSalary}" Binding="{Binding SalaryText, UpdateSourceTrigger=LostFocus}" Width="96" CellStyleClasses="num" />
             <DataGridTextColumn Header="{x:Static r:Strings.ColName}" Binding="{Binding NameText, UpdateSourceTrigger=LostFocus}" Width="*" MinWidth="180" CellStyleClasses="name" />
-            <DataGridTextColumn Header="{x:Static r:Strings.ColDaily}" Binding="{Binding DailyText, UpdateSourceTrigger=LostFocus}" Width="92" CellStyleClasses="num daily schedtip" />
-            <DataGridTextColumn Header="{x:Static r:Strings.ColDays}" Binding="{Binding DaysText, UpdateSourceTrigger=LostFocus}" Width="78" CellStyleClasses="num schedtip" />
+            <DataGridTextColumn Header="{x:Static r:Strings.ColDaily}" Binding="{Binding DailyText, UpdateSourceTrigger=LostFocus}" Width="96" CellStyleClasses="num daily schedtip" />
+            <DataGridTextColumn Header="{x:Static r:Strings.ColDays}" Binding="{Binding DaysText, UpdateSourceTrigger=LostFocus}" Width="68" CellStyleClasses="num schedtip" />
             <!-- A9: Kun yonida davomat maslahati; bosilsa [Ko'chirish]. Davomat bo'lmasa yashirin. -->
             <DataGridTemplateColumn Header="{r:T ColAttendance}" Tag="attendance" Width="96" IsReadOnly="True" IsVisible="False">
               <DataGridTemplateColumn.CellTemplate>
@@ -178,7 +182,7 @@
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
-            <DataGridTextColumn Header="{x:Static r:Strings.ColTotal}" Binding="{Binding TotalText}" IsReadOnly="True" Width="106" CellStyleClasses="num computed schedtip" />
+            <DataGridTextColumn Header="{x:Static r:Strings.ColTotal}" Binding="{Binding TotalText}" IsReadOnly="True" Width="96" CellStyleClasses="num computed schedtip" />
             <DataGridTemplateColumn Header="{x:Static r:Strings.ColAdvance}" Width="118" IsReadOnly="True" CellStyleClasses="num advancecell">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="vm:PayrollRowViewModel">
@@ -192,8 +196,8 @@
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
-            <DataGridTextColumn Header="{x:Static r:Strings.ColRemainder}" Binding="{Binding RemainderText}" IsReadOnly="True" Width="106" CellStyleClasses="num computed remainder" />
-            <!-- Qat'iy ustunlar matn o'lchovi bo'yicha (NotoSans 14 + ~34 katak chrome; «20 000 000», «143:30», «qarz 2 350 003»): 1280 oynada Ism ≥ 180, gorizontal scroll yo'q (Davomat ko'rinsa ham) -->
+            <DataGridTextColumn Header="{x:Static r:Strings.ColRemainder}" Binding="{Binding RemainderText}" IsReadOnly="True" Width="104" CellStyleClasses="num computed remainder" />
+            <!-- Qat'iy ustunlar matn o'lchovi bo'yicha (NotoSans 14 + 20 chekka + 1 chiziq; «20 000 000», soatlik stavka «113 636,36», «143:33», «−20 000 000», «qarz 2 350 003»): 1280 oynada Ism ≥ 180, gorizontal scroll yo'q (Davomat ko'rinsa ham) -->
             <DataGridTemplateColumn Width="62" IsReadOnly="True">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="vm:PayrollRowViewModel">

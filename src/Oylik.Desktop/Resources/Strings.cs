@@ -446,9 +446,9 @@ public static partial class Strings
     public static string TerminalFaceCapture => L("Terminalda olish", "Снять на терминале");
     public static string TerminalFaceUpload => L("Rasm yuklash", "Загрузить фото");
     public static string TerminalFaceLookAtCamera => L(
-        "Xodim terminal oldiga kelib, kameraga to'g'ri qarab tursin — shundan keyin «OK» bosing. "
-        + "Yuz olingunча (~30 soniya) qarab tursin. (Terminalda Kelish/Ketish turgani xalaqit bermaydi.)",
-        "Пусть сотрудник встанет перед терминалом и смотрит прямо в камеру — затем нажмите «OK». "
+        "Xodim terminal oldiga kelib, kameraga to'g'ri qarab tursin — shundan keyin «Ha» ni bosing. "
+        + "Yuz olinguncha (~30 soniya) qarab tursin. (Terminalda Kelish/Ketish turgani xalaqit bermaydi.)",
+        "Пусть сотрудник встанет перед терминалом и смотрит прямо в камеру — затем нажмите «Да». "
         + "Пусть смотрит, пока лицо не снимется (~30 секунд). (Приход/Уход на экране не мешает.)");
     public static string TerminalFaceUploaded => L("Yuz terminalga yuklandi.", "Лицо загружено в терминал.");
     public static string TerminalFacePickImage => L("Yuz surati (JPEG)", "Фото лица (JPEG)");
