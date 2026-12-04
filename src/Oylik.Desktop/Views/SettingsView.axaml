@@ -178,6 +178,7 @@
               <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsRealtimeIndicator}" />
               <Ellipse Width="8" Height="8" Fill="{DynamicResource WarningBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsPollingIndicator}" />
               <Ellipse Width="8" Height="8" Fill="{DynamicResource NegativeBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsOfflineIndicator}" />
+              <Ellipse Width="8" Height="8" Fill="{DynamicResource MutedBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsConnectingIndicator}" />
               <TextBlock Text="{Binding Sync.IndicatorText}" FontWeight="SemiBold" VerticalAlignment="Center" />
               <TextBlock Text="·" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding Sync.IsConfigured}" />
               <TextBlock Text="{Binding Sync.StatusText}" Classes="muted" VerticalAlignment="Center" />
@@ -195,15 +196,22 @@
               <TextBlock Text="{r:T GlobalServerUrl}" Classes="muted" FontWeight="SemiBold" />
               <TextBox Text="{Binding GlobalServerUrl}" Watermark="https://oylik.example.uz" />
             </StackPanel>
-            <StackPanel Grid.Row="1" Spacing="4">
+            <StackPanel Grid.Row="1" Spacing="4" IsVisible="{Binding !IsServerConfigured}">
               <TextBlock Text="{r:T RegistrationKey}" Classes="muted" FontWeight="SemiBold" />
               <TextBox Text="{Binding RegistrationKey}" PasswordChar="•" Watermark="{r:T RegistrationKeyHint}" />
+              <!-- Tiklash: baza yo'qolgan — mavjud o'rnatmaga ro'yxatdan o'tish kaliti bilan qayta kalit -->
+              <TextBlock Text="{r:T RestoreInstallationIdLabel}" Classes="muted" FontWeight="SemiBold" Margin="0,6,0,0" />
+              <TextBox Text="{Binding RestoreInstallationId}" FontFamily="Consolas, monospace" Watermark="00000000-0000-0000-0000-000000000000"
+                       ToolTip.Tip="{r:T RestoreInstallationIdHint}" />
             </StackPanel>
             <TextBlock Grid.Row="1" Grid.Column="1" Text="{r:T ServerAddressesHint}" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Bottom" />
           </Grid>
           <WrapPanel ItemSpacing="8" LineSpacing="8">
             <Button Content="{r:T ConnectServer}" Theme="{DynamicResource SolidButton}" Classes="Primary"
-                    Command="{Binding ConnectCommand}" IsEnabled="{Binding !IsConnecting}" />
+                    Command="{Binding ConnectCommand}" IsEnabled="{Binding !IsConnecting}" IsVisible="{Binding !IsServerConfigured}" />
+            <!-- #5: kalit saqlangan — qayta ro'yxat yo'q: faqat manzillarni saqlash (tekshirib) va qayta urinish -->
+            <Button Content="{r:T SaveServerAddresses}" Command="{Binding ConnectCommand}" IsEnabled="{Binding !IsConnecting}"
+                    IsVisible="{Binding IsServerConfigured}" />
             <Button Content="{r:T SyncNow}" Command="{Binding SyncNowCommand}" IsVisible="{Binding IsServerConfigured}" />
             <Button Content="{r:T DisconnectServer}" Command="{Binding DisconnectCommand}" IsVisible="{Binding IsServerConfigured}" />
           </WrapPanel>
@@ -323,14 +331,14 @@
         </StackPanel>
       </Border>
 
-      <!-- 2.3: Yuz terminali (Hikvision Face ID) -->
+      <!-- 2.3 / Bosqich 5: Yuz terminali — agent orqali (desktop terminalga ulanmaydi) -->
       <Border Classes="card" Padding="24">
         <StackPanel Spacing="14">
           <DockPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" IsVisible="{Binding FaceTerminal.IsConnected}" />
-              <Ellipse Width="8" Height="8" Fill="{DynamicResource FaintBrush}" IsVisible="{Binding !FaceTerminal.IsConnected}" />
-              <TextBlock Text="{Binding FaceTerminal.StatusText}" Classes="muted" />
+              <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" IsVisible="{Binding Terminal.IsConnected}" />
+              <Ellipse Width="8" Height="8" Fill="{DynamicResource FaintBrush}" IsVisible="{Binding !Terminal.IsConnected}" />
+              <TextBlock Text="{Binding Terminal.StatusText}" Classes="muted" />
             </StackPanel>
             <StackPanel Spacing="2">
               <TextBlock Text="{r:T TerminalSection}" FontWeight="Bold" FontSize="15" />
@@ -338,29 +346,61 @@
             </StackPanel>
           </DockPanel>
 
-          <Grid ColumnDefinitions="*,*" ColumnSpacing="12" RowSpacing="12">
-            <StackPanel Spacing="4">
-              <TextBlock Text="{r:T TerminalUrlLabel}" Classes="muted" FontWeight="SemiBold" />
-              <TextBox Text="{Binding TerminalUrl}" Watermark="http://192.168.1.2" />
-            </StackPanel>
-            <StackPanel Grid.Column="1" Spacing="4">
-              <TextBlock Text="{r:T TerminalPasswordLabel}" Classes="muted" FontWeight="SemiBold" />
-              <TextBox Text="{Binding TerminalPassword}" PasswordChar="•" />
-            </StackPanel>
-          </Grid>
+          <TextBlock Text="{r:T TerminalNone}" Classes="muted" TextWrapping="Wrap" IsVisible="{Binding !Terminal.IsEnabled}" />
+          <ItemsControl ItemsSource="{Binding TerminalRows}" IsVisible="{Binding Terminal.IsEnabled}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:TerminalRow">
+                <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="6" Padding="12,8" Margin="0,0,0,6">
+                  <StackPanel Spacing="2">
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding Reported}" Classes="muted" />
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" IsVisible="{Binding Online}" VerticalAlignment="Center" />
+                        <Ellipse Width="8" Height="8" Fill="{DynamicResource FaintBrush}" IsVisible="{Binding !Online}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+                      </StackPanel>
+                    </DockPanel>
+                    <TextBlock Text="{Binding Details}" Classes="muted" />
+                    <TextBlock Text="{Binding Error}" Foreground="{DynamicResource NegativeBrush}" TextWrapping="Wrap"
+                               IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
 
-          <CheckBox Content="{r:T TerminalEnabledLabel}" IsChecked="{Binding TerminalEnabled}" />
-          <CheckBox Content="{r:T TerminalRequireConfirmLabel}" IsChecked="{Binding TerminalRequireConfirm}" />
-
-          <WrapPanel ItemSpacing="8" LineSpacing="8">
-            <Button Content="{r:T TerminalSave}" Theme="{DynamicResource SolidButton}" Classes="Primary"
-                    Command="{Binding SaveTerminalCommand}" IsEnabled="{Binding !TerminalBusy}" />
-            <Button Content="{r:T TerminalTest}" Command="{Binding TestTerminalCommand}" IsEnabled="{Binding !TerminalBusy}" />
-            <Button Content="{r:T TerminalSyncAll}" Command="{Binding SyncAllTerminalCommand}"
-                    IsEnabled="{Binding !TerminalBusy}" ToolTip.Tip="{r:T TerminalSyncAllHint}" />
-          </WrapPanel>
+          <StackPanel Spacing="14" IsVisible="{Binding Terminal.IsEnabled}">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <CheckBox Content="{r:T TerminalRequireConfirmLabel}" IsChecked="{Binding TerminalRequireConfirm}" />
+              <Button Content="{r:T TerminalApplyMode}" Command="{Binding ApplyTerminalModeCommand}" IsEnabled="{Binding !TerminalBusy}"
+                      VerticalAlignment="Center" />
+            </StackPanel>
+            <WrapPanel ItemSpacing="8" LineSpacing="8">
+              <Button Content="{r:T TerminalPushAll}" Theme="{DynamicResource SolidButton}" Classes="Primary"
+                      Command="{Binding PushAllTerminalCommand}" IsEnabled="{Binding !TerminalBusy}" ToolTip.Tip="{r:T TerminalPushAllHint}" />
+              <Button Content="{r:T TerminalRefresh}" Command="{Binding RefreshTerminalCommand}" IsEnabled="{Binding !TerminalBusy}" />
+              <Button Content="{r:T TerminalWipe}" Command="{Binding WipeTerminalCommand}" IsEnabled="{Binding !TerminalBusy}"
+                      Foreground="{DynamicResource NegativeBrush}" />
+            </WrapPanel>
+          </StackPanel>
           <TextBlock Text="{Binding TerminalMessage}" TextWrapping="Wrap" FontWeight="SemiBold"
                      IsVisible="{Binding TerminalMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+          <StackPanel Spacing="6" IsVisible="{Binding HasTerminalCommands}">
+            <TextBlock Text="{r:T TerminalRecentCommands}" Classes="muted" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding TerminalCommands}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TerminalCommandRow">
+                  <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,2">
+                    <TextBlock Text="{Binding Time}" Classes="muted" Width="90" />
+                    <TextBlock Text="{Binding Name}" Width="170" />
+                    <TextBlock Text="{Binding Status}" FontWeight="SemiBold" Width="110" />
+                    <TextBlock Text="{Binding Error}" Foreground="{DynamicResource NegativeBrush}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
         </StackPanel>
       </Border>
     </StackPanel>

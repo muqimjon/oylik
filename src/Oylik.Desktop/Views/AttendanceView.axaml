@@ -122,7 +122,14 @@
             <!-- H12: smena boshlangan, hali kelmagan (jadval bo'yicha xodimlar) -->
             <Border Grid.Column="2" Background="{DynamicResource WarnBg}" CornerRadius="8" Padding="8,6">
               <StackPanel>
-                <TextBlock Text="{r:T LateTile}" FontSize="11" Foreground="{DynamicResource WarnTitle}" TextTrimming="CharacterEllipsis" />
+                <!-- «Kechikmoqda»/«Опаздывают» tor plitkaga sig'masa — kesilmaydi, faqat kerakli darajada kichrayadi (DownOnly);
+                     bo'sh 11px qator yozuv balandligini boshqa plitkalar bilan bir xil ushlab turadi (son joyidan siljimaydi) -->
+                <Grid>
+                  <TextBlock Text=" " FontSize="11" />
+                  <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <TextBlock Text="{r:T LateTile}" FontSize="11" Foreground="{DynamicResource WarnTitle}" />
+                  </Viewbox>
+                </Grid>
                 <TextBlock Text="{Binding LateCount}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource WarnTitle}" />
               </StackPanel>
             </Border>
@@ -228,21 +235,20 @@
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:DayEventViewModel">
                   <Border BorderBrush="{DynamicResource CellBorderBrush}" BorderThickness="0,0,0,1" Padding="0,6" Opacity="{Binding Opacity}">
-                    <DockPanel>
-                      <Button DockPanel.Dock="Right" Content="{r:T VoidEvent}" Classes="link" Foreground="{DynamicResource DangerText}" FontSize="12"
-                              Command="{Binding VoidCommand}" IsVisible="{Binding CanVoid}" VerticalAlignment="Center" />
-                      <StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="10">
-                          <TextBlock Text="{Binding Time}" FontWeight="SemiBold" MinWidth="44" TextDecorations="{Binding Decorations}" />
-                          <TextBlock Text="{Binding TypeText}" FontWeight="SemiBold" MinWidth="44" Foreground="{Binding TypeBrush}" TextDecorations="{Binding Decorations}" />
-                          <TextBlock Text="{Binding Source}" Foreground="{DynamicResource MutedBrush}" />
-                          <Border Classes="debt" IsVisible="{Binding HasClockSkew}" ToolTip.Tip="{r:T ClockSkewTip}">
-                            <TextBlock Text="{r:T ClockSkew}" />
-                          </Border>
-                        </StackPanel>
-                        <TextBlock Text="{Binding Note}" FontSize="12" Foreground="{DynamicResource MutedBrush}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" />
-                      </StackPanel>
-                    </DockPanel>
+                    <!-- Vaqt · Tur · Manba (qolgan joy, uzuni «…» + to'liq nom ToolTip'da) · Bekor (o'ngda, hech qachon qoplanmaydi) -->
+                    <Grid ColumnDefinitions="Auto,Auto,*,Auto" RowDefinitions="Auto,Auto">
+                      <TextBlock Grid.Column="0" Text="{Binding Time}" FontWeight="SemiBold" MinWidth="44" Margin="0,0,10,0" TextDecorations="{Binding Decorations}" />
+                      <TextBlock Grid.Column="1" Text="{Binding TypeText}" FontWeight="SemiBold" MinWidth="44" Margin="0,0,10,0" Foreground="{Binding TypeBrush}" TextDecorations="{Binding Decorations}" />
+                      <DockPanel Grid.Column="2" HorizontalAlignment="Left">
+                        <Border DockPanel.Dock="Right" Classes="debt" Margin="10,0,0,0" VerticalAlignment="Center" IsVisible="{Binding HasClockSkew}" ToolTip.Tip="{r:T ClockSkewTip}">
+                          <TextBlock Text="{r:T ClockSkew}" />
+                        </Border>
+                        <TextBlock Name="EventSource" Text="{Binding Source}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Source}" />
+                      </DockPanel>
+                      <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Text="{Binding Note}" FontSize="12" Foreground="{DynamicResource MutedBrush}" IsVisible="{Binding HasNote}" TextWrapping="Wrap" />
+                      <Button Grid.Column="3" Grid.RowSpan="2" Name="VoidEventButton" Content="{r:T VoidEvent}" Classes="link" Foreground="{DynamicResource DangerText}" FontSize="12"
+                              Margin="8,0,0,0" Command="{Binding VoidCommand}" IsVisible="{Binding CanVoid}" VerticalAlignment="Center" />
+                    </Grid>
                   </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>

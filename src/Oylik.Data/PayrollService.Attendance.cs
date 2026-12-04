@@ -170,11 +170,12 @@ public sealed partial class PayrollService
     public async Task ReplaceDevicesAsync(IEnumerable<Device> devices)
     {
         var incoming = devices.ToDictionary(d => d.Id);
-        var terminalId = TerminalDevice?.Id;
+        // Serverda yo'q, lekin voqealar ko'rsatadigan qurilma (masalan, eski lokal yuz terminali) — nomi ko'rinib tursin, o'chirilmaydi.
+        var referenced = (await _db.AttendanceEvents.Where(e => e.DeviceId != null).Select(e => e.DeviceId!.Value).Distinct().ToListAsync())
+            .ToHashSet();
         foreach (var local in _db.Devices.Local.ToList())
         {
-            // Yuz terminali serverda ro'yxatdan o'tmaydi (lokal qurilma) — uni o'chirmaymiz.
-            if (!incoming.ContainsKey(local.Id) && local.Id != terminalId)
+            if (!incoming.ContainsKey(local.Id) && !referenced.Contains(local.Id))
                 _db.Devices.Remove(local);
         }
         foreach (var d in incoming.Values)
@@ -195,23 +196,54 @@ public sealed partial class PayrollService
 
     public Device? FindDevice(Guid? id) => id is { } x ? _db.Devices.Local.FirstOrDefault(d => d.Id == x) : null;
 
-    /// <summary>Joriy yuz terminalining qurilma yozuvi (seriya bo'yicha; LastSeenAt — oxirgi muvaffaqiyatli poll).</summary>
-    public Device? TerminalDevice => Settings.TerminalSerial is { Length: > 0 } serial
-        ? FindDevice(DeterministicGuid($"hik-terminal:{serial}"))
-        : null;
-
-    /// <summary>Server ulanishi (ro'yxatdan o'tish natijasi) saqlanadi; kursor boshidan.</summary>
-    /// <summary>Yangi ulanish (ro'yxatdan o'tish yoki uzish): manzillar, API kalit; kursor boshidan.</summary>
-    public Task SaveServerConnectionAsync(string? localUrl, string? globalUrl, string? apiKey) => RunAsync(e =>
+    /// <summary>
+    /// Yangi ulanish (ro'yxatdan o'tish yoki uzish): manzillar, API kalit; kursor boshidan. 6.1/6.2: <paramref name="serverId"/>
+    /// null — eslab qolingan kimlik saqlanadi (uzishda ham: keyin boshqa serverga ulansa tasdiq so'raladi). Eslab qolingandan
+    /// BOSHQA server bo'lsa — yangi (bo'sh) server: hamma xodim va voqea qayta yuboriladi (<see cref="ResetPushState"/>).
+    /// </summary>
+    public async Task SaveServerConnectionAsync(string? localUrl, string? globalUrl, string? apiKey, Guid? serverId = null)
     {
-        LogAddresses(e, localUrl, globalUrl);
-        Settings.LocalServerUrl = localUrl;
-        Settings.ServerUrl = globalUrl;
-        Settings.ApiKey = apiKey;
-        Settings.LastEventSeq = 0;
-        Settings.LastSyncAt = null;
-        Settings.EmployeesSyncedAt = null; // Bosqich 3: yangi server — xodimlar ham boshidan
-    });
+        var newServer = serverId is not null && Settings.ServerId is not null && serverId != Settings.ServerId;
+        if (newServer)
+            await _db.AttendanceEvents.LoadAsync(); // hammasi qayta yuboriladi — xotirada bo'lsin (PendingPushEvents Local'dan o'qiydi)
+        await RunAsync(e =>
+        {
+            LogAddresses(e, localUrl, globalUrl);
+            Settings.LocalServerUrl = localUrl;
+            Settings.ServerUrl = globalUrl;
+            Settings.ApiKey = apiKey;
+            if (serverId is not null)
+            {
+                LogServerId(e, serverId);
+                Settings.ServerId = serverId;
+            }
+            if (newServer)
+                ResetPushState(e);
+            Settings.LastEventSeq = 0;
+            Settings.LastSyncAt = null;
+            Settings.EmployeesSyncedAt = null; // Bosqich 3: yangi server — xodimlar ham boshidan
+        });
+    }
+
+    /// <summary>
+    /// 6.2 «Server bazasi yo'qolgan»: BARCHA xodimlar (SyncHash = null) va BARCHA lokal voqealar (bekor qilinganlar ham;
+    /// PendingPush = true, ServerSeq = null) keyingi sinxronda qayta yuboriladi. Voqea Id o'zgarmaydi — takror zararsiz.
+    /// Chaqiruvchi avval barcha voqealarni yuklaydi.
+    /// </summary>
+    private void ResetPushState(PayrollEngine e)
+    {
+        foreach (var employee in _db.Employees.Local)
+            employee.SyncHash = null;
+        var events = 0;
+        foreach (var ev in _db.AttendanceEvents.Local)
+        {
+            ev.PendingPush = true;
+            ev.ServerSeq = null;
+            events++;
+        }
+        e.Log("AppSettings", Settings.InstallationId, "PushState", null, $"{_db.Employees.Local.Count}/{events}",
+            "yangi server — xodimlar va voqealar qayta yuboriladi");
+    }
 
     /// <summary>Faqat manzillar o'zgardi (server o'sha — qayta ro'yxatdan o'tish shart emas, kursor saqlanadi).</summary>
     public Task SaveServerAddressesAsync(string? localUrl, string? globalUrl) => RunAsync(e =>
@@ -220,6 +252,50 @@ public sealed partial class PayrollService
         Settings.LocalServerUrl = localUrl;
         Settings.ServerUrl = globalUrl;
     });
+
+    /// <summary>6.1: server kimligi birinchi marta bilindi (ulanish callback'i).</summary>
+    public Task SaveServerIdAsync(Guid serverId) => RunAsync(e =>
+    {
+        if (Settings.ServerId == serverId)
+            return;
+        LogServerId(e, serverId);
+        Settings.ServerId = serverId;
+    });
+
+    /// <summary>6.1: LAN qidiruvi lokal serverni yangi manzilda topdi (router IP almashtirgan).</summary>
+    public Task SaveLocalServerUrlAsync(string localUrl) => RunAsync(e =>
+    {
+        LogAddresses(e, localUrl, Settings.ServerUrl);
+        Settings.LocalServerUrl = localUrl;
+    });
+
+    /// <summary>
+    /// 6.1: foydalanuvchi boshqa serverga o'tishni tasdiqladi — yangi kimlik, ApiKey o'chiriladi (InstallationId qoladi),
+    /// kursorlar boshidan, hamma xodim va voqea qayta yuborishga (6.2); holat «Ulanmagan» (qaytadan ro'yxatdan o'tish/ulanish kerak).
+    /// </summary>
+    public async Task SwitchServerAsync(string? localUrl, string? globalUrl, Guid? serverId)
+    {
+        await _db.AttendanceEvents.LoadAsync();
+        await RunAsync(e =>
+        {
+            LogAddresses(e, localUrl, globalUrl);
+            LogServerId(e, serverId);
+            Settings.LocalServerUrl = localUrl;
+            Settings.ServerUrl = globalUrl;
+            Settings.ApiKey = null;
+            Settings.ServerId = serverId;
+            ResetPushState(e); // keyingi ro'yxatdan o'tishda (shu ServerId bilan) hammasi yangi serverga ketadi
+            Settings.LastEventSeq = 0;
+            Settings.LastSyncAt = null;
+            Settings.EmployeesSyncedAt = null;
+        });
+    }
+
+    private void LogServerId(PayrollEngine e, Guid? serverId)
+    {
+        if (Settings.ServerId != serverId)
+            e.Log("AppSettings", Settings.InstallationId, "ServerId", Settings.ServerId?.ToString(), serverId?.ToString());
+    }
 
     private void LogAddresses(PayrollEngine e, string? localUrl, string? globalUrl)
     {

@@ -39,7 +39,16 @@ public sealed record JoinCodeResponse(string Code, DateTimeOffset ExpiresAt);
 /// (bitta kalit ulashilmaydi — har mashina o'zinikini oladi, birini o'chirish ikkinchisiga ta'sir qilmaydi).
 /// Xatolar: 400 — kod/Id noto'g'ri, 409 — ishlatilgan, 410 — muddati o'tgan, 429 — urinishlar limiti.
 /// </summary>
-public sealed record JoinInstallationRequest(Guid InstallationId, string Code, string Name);
+/// <summary>Kalit kimga beriladi (Bosqich 5 zanjir). JSON'da yo'q bo'lsa — <see cref="Desktop"/> (eski klientlar).</summary>
+public enum ClientKind
+{
+    /// <summary>Desktop: to'liq (xodimlar, davomat, buyruq berish, kodlar, qurilmalar).</summary>
+    Desktop = 1,
+    /// <summary>Agent (terminal ko'prigi): employees GET + faqat YANGI tabel PUT, events POST, buyruqlarni olish/natija, terminal holati, hub.</summary>
+    Agent = 2,
+}
+
+public sealed record JoinInstallationRequest(Guid InstallationId, string Code, string Name, ClientKind Kind = ClientKind.Desktop);
 
 /// <summary>
 /// POST /api/installations/join javobi. <paramref name="TabelBase"/> — bu mashina yangi xodim yaratganda tabel raqamlarini
@@ -122,7 +131,97 @@ public sealed record ServerEventDto(
 
 public sealed record EventsPageResponse(IReadOnlyList<ServerEventDto> Events, long LastSeq);
 
-public sealed record HealthResponse(string Status, DateTimeOffset ServerTime, string Version);
+/// <summary>
+/// GET /api/health (anonim). 6.1: <paramref name="ServerId"/> — serverning bazada saqlanadigan doimiy kimligi (klient eslab qoladi,
+/// boshqa ID qaytargan manzil o'lik); <paramref name="LanPort"/> — serverning LAN'dagi porti (compose <c>Server__LanPort</c>) — klient
+/// shu portda /24 ni qidiradi. Eski server ikkalasini qaytarmaydi (null).
+/// </summary>
+public sealed record HealthResponse(string Status, DateTimeOffset ServerTime, string Version, Guid? ServerId = null, int? LanPort = null);
+
+// ---------- Terminal zanjiri (Desktop → Server → Agent → Terminal) — Bosqich 5 ----------
+// Desktop terminalga TO'G'RIDAN-TO'G'RI ulanmaydi: buyruq beradi, server navbatga yozadi (Nudge(Commands)), agent
+// bajaradi va natijani qaytaradi; agent terminal holatini serverga yozib turadi, desktop faqat o'qiydi.
+
+/// <summary>Agent terminalda bajaradigan buyruq turlari.</summary>
+public enum TerminalCommandType
+{
+    /// <summary>Terminal kamerasi bilan yuz olish → natija JPEG (<see cref="TerminalCommandDto.ResultBase64"/>); serverda EmployeeFace saqlanadi.</summary>
+    CaptureFace = 1,
+    /// <summary>Desktopdan rasm (<see cref="CreateTerminalCommandRequest.PayloadBase64"/> JPEG) → terminalga yuklash; serverda EmployeeFace saqlanadi.</summary>
+    UploadFace = 2,
+    /// <summary>Xodimni terminaldan o'chirish (employeeNo = tabel).</summary>
+    DeleteUser = 3,
+    /// <summary>Barcha faol xodimlarni (va serverdagi yuzlarini) terminalga qayta yozish — idempotent.</summary>
+    PushAll = 4,
+    /// <summary>Davomat rejimi: Payload = "true"/"false" (ekranda Kelish/Ketish tanlansinmi).</summary>
+    SetMode = 5,
+    /// <summary>Terminal xotirasini tozalash (barcha foydalanuvchi/yuz). Faqat Admin; desktop tasdiq so'raydi.</summary>
+    WipeUsers = 6,
+}
+
+public enum TerminalCommandStatus
+{
+    Pending = 0,
+    Running = 1,
+    Done = 2,
+    Failed = 3,
+}
+
+/// <summary>POST /api/terminal/commands (desktop, X-Api-Key). <paramref name="EmployeeId"/> — CaptureFace/UploadFace/DeleteUser uchun.</summary>
+/// <remarks><paramref name="TargetAgentId"/> — ko'p-zavod: buyruq qaysi agent (= qaysi terminal) uchun; agent Id = uning ApiKey Id'si
+/// (<see cref="TerminalStatusDto.AgentId"/>). null — istalgan agent (bitta agent bo'lsa shu yetadi).</remarks>
+public sealed record CreateTerminalCommandRequest(TerminalCommandType Type, Guid? EmployeeId = null, string? PayloadBase64 = null, Guid? TargetAgentId = null);
+
+/// <summary>
+/// Buyruq holati. Desktop: GET /api/terminal/commands?since= (o'zinikilarni kuzatadi, Nudge(Commands) kelganda qayta o'qiydi).
+/// Agent: GET /api/terminal/commands?pending=true → bajaradi → POST …/{id}/result. Kutish chegarasi — <see cref="Api.CaptureFaceTimeout"/>.
+/// </summary>
+public sealed record TerminalCommandDto(
+    Guid Id,
+    TerminalCommandType Type,
+    Guid? EmployeeId,
+    TerminalCommandStatus Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? FinishedAt = null,
+    string? Error = null,
+    /// <summary>CaptureFace natijasi (JPEG) — desktop ko'rsatadi; boshqa turlarda null. Payload (UploadFace rasmi) faqat agentga beriladi.</summary>
+    string? ResultBase64 = null,
+    string? PayloadBase64 = null,
+    /// <summary>Oxirgi o'zgarish (server qo'yadi) — desktop ?since= kursori uchun.</summary>
+    DateTimeOffset? UpdatedAt = null,
+    /// <summary>Qaysi agentga mo'ljallangan (null — istalgan). Agent faqat o'ziniki yoki null bo'lganlarini oladi.</summary>
+    Guid? TargetAgentId = null);
+
+/// <summary>POST /api/terminal/commands/{id}/result (agent). <paramref name="Error"/> null — Done, aks holda Failed.</summary>
+public sealed record TerminalCommandResultRequest(string? Error = null, string? ResultBase64 = null);
+
+/// <summary>
+/// PUT /api/terminal/status (agent, har <see cref="Api.TerminalStatusInterval"/>) / GET (desktop). Server <see cref="ReportedAt"/> ni o'zi qo'yadi;
+/// desktop «Terminal» sahifasida faqat o'qiydi. <paramref name="FacedTabels"/> — terminalda yuzi bor tabel raqamlari.
+/// </summary>
+public sealed record TerminalStatusDto(
+    bool Online,
+    string? Serial,
+    string? Address,
+    string? Model,
+    string? Error,
+    DateTimeOffset? LastPollAt,
+    int UserCount,
+    IReadOnlyList<int> FacedTabels,
+    string AgentName,
+    string AgentVersion,
+    DateTimeOffset? ReportedAt = null,
+    /// <summary>Agent Id = uning ApiKey Id'si (server qo'yadi). Ko'p-zavodda har agent (terminal) o'z holatini yozadi; GET ro'yxat qaytaradi.</summary>
+    Guid? AgentId = null,
+    /// <summary>Terminalning joriy davomat rejimi (agent o'qiydi): true — ekranda Kelish/Ketish tanlanadi; null — noma'lum (terminal oflayn).</summary>
+    bool? RequireConfirm = null);
+
+/// <summary>
+/// GET/PUT /api/employees/{id}/face — xodim yuz rasmi (JPEG) serverda; terminal almashsa PushAll qayta yozadi. Desktop ko'rsatadi, agent oladi.
+/// Tiklash: agent ham PUT qila oladi (terminaldagi yuz → server), lekin serverda yuz bo'lsa ustiga yozilmaydi — 200 va mavjud yuz qaytadi;
+/// desktop PUT'i har doim ustiga yozadi.
+/// </summary>
+public sealed record EmployeeFaceDto(Guid EmployeeId, string JpegBase64, DateTimeOffset UpdatedAt);
 
 // ---------- Real-time (SignalR "nudge-then-sync") — Bosqich 4 ----------
 
@@ -133,6 +232,10 @@ public enum SyncTopic
     Events = 1,
     Employees = 2,
     Devices = 3,
+    /// <summary>Bosqich 5: terminal buyruqlari navbati o'zgardi (yangi buyruq — agentga; natija — desktopga).</summary>
+    Commands = 4,
+    /// <summary>Bosqich 5: terminal holati yangilandi (agent yozdi — desktop qayta o'qiydi).</summary>
+    Terminal = 5,
 }
 
 /// <summary>
@@ -177,6 +280,27 @@ public static class Api
     /// <summary>Global manzilda ishlayotganda LAN manzili qayta shu oraliqda tekshiriladi (Wi-Fi'ga qaytilganda tezroq yo'lga o'tish).</summary>
     public static readonly TimeSpan LocalServerRecheckInterval = TimeSpan.FromMinutes(5);
 
+    /// <summary>6.1: ulanish o'rnatilish chegarasi — shu vaqtda ulanmasa «ulanish o'rnatilmadi» (zaxiraga o'tish sababi).</summary>
+    public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(3);
+
+    /// <summary>6.1: zaxira (global) manzilda turganda asosiy (lokal) manzil fonda shu oraliqda qayta tekshiriladi.</summary>
+    public static readonly TimeSpan PrimaryRecheckInterval = TimeSpan.FromSeconds(30);
+
+    /// <summary>6.1: manzilni o'zi topish — har bir /24 manzilga health so'rovi chegarasi.</summary>
+    public static readonly TimeSpan DiscoveryProbeTimeout = TimeSpan.FromSeconds(1);
+
+    /// <summary>6.1: yo'nalishdan kelib chiqqan qidiruv ko'pi bilan shu oraliqda bir marta (doimiy fon skani yo'q).</summary>
+    public static readonly TimeSpan DiscoveryMinInterval = TimeSpan.FromMinutes(5);
+
+    /// <summary>Bosqich 5: desktop CaptureFace natijasini shuncha kutadi (agent hub uzilganda 5 s polling bilan oladi).</summary>
+    public static readonly TimeSpan CaptureFaceTimeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>Bosqich 5: agent — hub uzilgan yoki Pending buyruq bo'lsa, navbatni shu oraliqda so'raydi.</summary>
+    public static readonly TimeSpan CommandPollInterval = TimeSpan.FromSeconds(5);
+
+    /// <summary>Bosqich 5: agent terminal holatini serverga shu oraliqda yozadi (o'zgarishda darhol).</summary>
+    public static readonly TimeSpan TerminalStatusInterval = TimeSpan.FromSeconds(60);
+
     public static class Routes
     {
         public const string Installations = "/api/installations";
@@ -197,6 +321,15 @@ public static class Api
         /// <summary>Bosqich 4: real-time nudge huby (SignalR). Klient ApiKey'ni `access_token` query orqali beradi; server
         /// uni o'rnatma guruhiga qo'shadi va o'zgarishda <see cref="SyncHubMethods.Nudge"/> ni chaqiradi.</summary>
         public const string SyncHub = "/hubs/sync";
+        /// <summary>Bosqich 5: POST (desktop) — yangi buyruq; GET (desktop: ?since=, agent: ?pending=true) — ro'yxat.</summary>
+        public const string TerminalCommands = "/api/terminal/commands";
+        /// <summary>Bosqich 5: POST (agent) — buyruq natijasi (<see cref="TerminalCommandResultRequest"/>).</summary>
+        public static string TerminalCommandResult(Guid id) => $"/api/terminal/commands/{id}/result";
+        /// <summary>Bosqich 5: PUT (agent — o'z holati, kalit bo'yicha) / GET (desktop) — <b>ro'yxat</b> <see cref="TerminalStatusDto"/>
+        /// (har agent/terminal bir qator; ko'p-zavod). Bitta agent bo'lsa — bitta element.</summary>
+        public const string TerminalStatus = "/api/terminal/status";
+        /// <summary>Bosqich 5: GET (agent/desktop) / PUT (server o'zi CaptureFace/UploadFace dan yozadi; desktop ham yuklay oladi) — <see cref="EmployeeFaceDto"/>.</summary>
+        public static string EmployeeFace(Guid id) => $"/api/employees/{id}/face";
     }
 
     /// <summary>Barcha tomonlar bir xil JSON sozlamalaridan foydalanadi (camelCase, enum — matn).</summary>

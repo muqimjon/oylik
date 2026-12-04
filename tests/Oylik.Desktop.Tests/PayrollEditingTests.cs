@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -178,6 +179,55 @@ public sealed class PayrollEditingTests : IAsyncLifetime
         Dispatcher.UIThread.RunJobs();
 
         _main.Payroll.Rows.Single(r => r.Employee.FullName == "Олим ака").Line.DaysWorked.Should().Be(5);
+    }
+
+    /// <summary>
+    /// Tez terish: ikkinchi belgi tahrir TextBox'i fokus olishidan (kechiktirilgan Background ish) OLDIN keladi —
+    /// yo'qolmasligi va birinchisini bosib ketmasligi kerak («22» → «2» bo'lib qolardi).
+    /// </summary>
+    [AvaloniaTheory]
+    [InlineData(4, new[] { "2", "2" }, "22")]  // Кун
+    [InlineData(4, new[] { "1", "2", "3" }, "123")]
+    [InlineData(1, new[] { "8", "5" }, "85")]  // Оклад
+    public void Fast_typing_before_the_editor_gets_focus_keeps_every_character(int column, string[] keys, string expected)
+    {
+        Show();
+        SelectCell(0, column);
+        TypeFast(keys);
+        var box = EditingBox();
+        box.Text.Should().Be(expected);
+        box.CaretIndex.Should().Be(expected.Length);
+        box.IsFocused.Should().BeTrue();
+
+        _window.KeyTextInput("0");
+        Dispatcher.UIThread.RunJobs();
+        box.Text.Should().Be(expected + "0", "fokusdan keyin — oddiy terish");
+    }
+
+    /// <summary>
+    /// Tez teruvchi: belgilar fokusdagi elementga ketma-ket keladi, orada dispatcher ishlari (editor fokusi, Background) bajarilmaydi.
+    /// (Headless <c>KeyTextInput</c> har belgidan keyin navbatni bo'shatadi — poygani ko'rsatmaydi.)
+    /// </summary>
+    private void TypeFast(params string[] keys)
+    {
+        foreach (var key in keys)
+        {
+            var target = TopLevel.GetTopLevel(_grid)!.FocusManager!.GetFocusedElement() as Interactive ?? _window;
+            target.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = key });
+        }
+    }
+
+    /// <summary>F2 bilan tahrir, editor fokus olguncha terilgan belgilar ham eski qiymat o'rniga yoziladi (SelectAll + terish kabi).</summary>
+    [AvaloniaFact]
+    public void Typing_right_after_f2_replaces_the_value()
+    {
+        Show();
+        SelectCell(0, 4);
+        _grid.BeginEdit(); // F2 kabi (KeyPress navbatni bo'shatardi)
+        TypeFast("2", "1");
+        var box = EditingBox();
+        box.Text.Should().Be("21");
+        box.CaretIndex.Should().Be(2);
     }
 
     [AvaloniaFact]

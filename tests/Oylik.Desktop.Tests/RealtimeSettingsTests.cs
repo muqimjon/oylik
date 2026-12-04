@@ -98,13 +98,8 @@ public sealed class RealtimeSettingsTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Agent_realtime_state_is_shared_through_a_file_and_shown_in_tray()
+    public void Agent_realtime_state_is_shown_in_tray()
     {
-        var paths = new AppPaths(_home);
-        AgentRealtimeFile.Read(paths).Should().Be(RealtimeState.Off, "fayl yo'q — o'chiq");
-        AgentRealtimeFile.Write(paths, RealtimeState.Connected);
-        AgentRealtimeFile.Read(paths).Should().Be(RealtimeState.Connected);
-
         var ok = new AgentStatus { ServerConfigured = true, LastSyncAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow };
         Strings.SyncIndicatorOf(ok with { Realtime = RealtimeState.Connected }).Should().Be(SyncIndicator.Realtime);
         Strings.SyncIndicatorOf(ok with { Realtime = RealtimeState.Disconnected }).Should().Be(SyncIndicator.Polling);

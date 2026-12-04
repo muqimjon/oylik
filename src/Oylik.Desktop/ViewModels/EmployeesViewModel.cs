@@ -16,8 +16,11 @@ namespace Oylik.Desktop.ViewModels;
 
 public enum EmployeeFilter { Active, Inactive, All }
 
+/// <summary>Xodimlar jadvali tartibi (sarlavha bosilganda): yo'q — standart (ism bo'yicha), Tabel — son, Ism — NameComparer.</summary>
+public enum EmployeeSort { None, Tabel, Name }
+
 /// <summary>Xodimlar jadvalining qatori. Har katak tasdiqlanganda darhol saqlanadi (Oylik jadvali bilan bir xil).</summary>
-public sealed partial class EmployeeRowViewModel(EmployeesViewModel parent, Employee employee) : ObservableObject
+public sealed partial class EmployeeRowViewModel(EmployeesViewModel parent, Employee employee) : GridRowViewModel
 {
     private static readonly IBrush Ink = Palette.Get("InkBrush");
     private static readonly IBrush Manual = Palette.Get("ManualBrush");
@@ -91,7 +94,7 @@ public sealed partial class EmployeeRowViewModel(EmployeesViewModel parent, Empl
         set
         {
             if (value != Employee.IsActive)
-                parent.Save(this, s => s.SetEmployeeActiveAsync(Employee, value));
+                parent.Save(this, s => s.SetEmployeeActiveAsync(Employee, value), activeChanged: true);
         }
     }
 
@@ -129,10 +132,10 @@ public sealed partial class EmployeeRowViewModel(EmployeesViewModel parent, Empl
     public bool IsSchedule => Employee.PayMode == PayMode.Schedule;
 
     /// <summary>Yuz terminali yoqilgan bo'lsa — qatorда «yuz yuklash» tugmasi ko'rinadi.</summary>
-    public bool TerminalEnabled => parent.Main.FaceTerminal.IsEnabled;
+    public bool TerminalEnabled => parent.Main.Terminal.IsEnabled;
 
     /// <summary>Terminalda shu xodimning yuzi bormi — ikona rangi (yashil/kulrang) va maslahat shunga qarab.</summary>
-    public bool HasFace => Employee.TabelNo > 0 && parent.Main.FaceTerminal.FacedTabels.Contains(Employee.TabelNo);
+    public bool HasFace => Employee.TabelNo > 0 && parent.Main.Terminal.FacedTabels.Contains(Employee.TabelNo);
     public IBrush FaceBrush => HasFace ? Faced : NoFace;
     public string FaceTip => HasFace ? Strings.TerminalFaceHas : Strings.TerminalEnrollFace;
 
@@ -148,9 +151,10 @@ public sealed partial class EmployeeRowViewModel(EmployeesViewModel parent, Empl
     private Task Delete() => parent.DeleteAsync(this);
 
     [RelayCommand]
-    private Task EnrollFace() => parent.EnrollFaceAsync(this);
+    private Task EnrollFace() => parent.EnrollFaceAsync(this); // qator avval tanlanadi
 
-    public void Refresh() => OnPropertyChanged(string.Empty);
+    /// <summary>Faqat yuz ikonasi (terminal holati) — tahrirdagi katakka tegmaydi.</summary>
+    public void RefreshFace() => Raise(nameof(TerminalEnabled), nameof(HasFace), nameof(FaceBrush), nameof(FaceTip));
 
     /// <summary>Noto'g'ri qiymat — eski qiymatni qaytarish (binding tugagach).</summary>
     private void Reject(string message)
@@ -169,10 +173,40 @@ public sealed partial class EmployeesViewModel(MainWindowViewModel main) : Obser
     public void RefreshFaces()
     {
         foreach (var row in Rows)
-            row.Refresh();
+            row.RefreshFace();
     }
 
     [ObservableProperty] private EmployeeFilter _filter = EmployeeFilter.Active;
+
+    public EmployeeSort Sort { get; private set; }
+    public bool SortDescending { get; private set; }
+
+    /// <summary>Sarlavhalar (tartib belgisi ▲/▼ bilan) — View ustun sarlavhasiga qo'yadi; til almashganda ham yangilanadi.</summary>
+    public string TabelHeader => Strings.ColTabelNo + Glyph(EmployeeSort.Tabel);
+    public string NameHeader => Strings.FieldName + Glyph(EmployeeSort.Name);
+
+    private string Glyph(EmployeeSort column) => Sort != column ? "" : SortDescending ? " ▼" : " ▲";
+
+    /// <summary>Sarlavha bosildi: yangi ustun — o'sish; o'sha ustun — o'sish/kamayish almashadi. Tartib Load()dan keyin ham saqlanadi.</summary>
+    public void ToggleSort(EmployeeSort column)
+    {
+        if (column == EmployeeSort.None)
+            return;
+        SortDescending = Sort == column && !SortDescending;
+        Sort = column;
+        OnPropertyChanged(nameof(TabelHeader));
+        OnPropertyChanged(nameof(NameHeader));
+        Load();
+    }
+
+    private IEnumerable<Employee> Ordered(IEnumerable<Employee> q) => (Sort, SortDescending) switch
+    {
+        (EmployeeSort.Tabel, false) => q.OrderBy(e => e.TabelNo).ThenBy(e => e.FullName, NameComparer.Instance),
+        (EmployeeSort.Tabel, true) => q.OrderByDescending(e => e.TabelNo).ThenBy(e => e.FullName, NameComparer.Instance),
+        (EmployeeSort.Name, false) => q.OrderBy(e => e.FullName, NameComparer.Instance).ThenBy(e => e.TabelNo),
+        (EmployeeSort.Name, true) => q.OrderByDescending(e => e.FullName, NameComparer.Instance).ThenBy(e => e.TabelNo),
+        _ => q,
+    };
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private EmployeeRowViewModel? _selectedRow;
     [ObservableProperty] private string _countActive = "";
@@ -270,7 +304,7 @@ public sealed partial class EmployeesViewModel(MainWindowViewModel main) : Obser
                              || (e.Note?.Contains(s, StringComparison.CurrentCultureIgnoreCase) ?? false));
         Rows.Clear();
         var no = 1;
-        foreach (var e in q)
+        foreach (var e in Ordered(q))
             Rows.Add(new EmployeeRowViewModel(this, e) { No = no++ });
         SelectedRow = Rows.FirstOrDefault(r => r.Employee.Id == selectedId) ?? Rows.FirstOrDefault();
     }
@@ -285,16 +319,19 @@ public sealed partial class EmployeesViewModel(MainWindowViewModel main) : Obser
             option.RefreshTexts();
         _payModeChoices = null; // yangi til matnlari
         OnPropertyChanged(nameof(PayModeChoices));
+        OnPropertyChanged(nameof(TabelHeader));
+        OnPropertyChanged(nameof(NameHeader));
         foreach (var row in Rows)
             row.Refresh();
     }
 
     /// <summary>Katak tasdiqlanganda (Oylik jadvalidagi Save bilan bir xil).</summary>
-    public async void Save(EmployeeRowViewModel row, Func<PayrollService, Task> action, bool branchChanged = false)
+    public async void Save(EmployeeRowViewModel row, Func<PayrollService, Task> action, bool branchChanged = false, bool activeChanged = false)
     {
+        var saved = false;
         try
         {
-            await main.RunAsync(() => action(main.Service));
+            saved = await main.RunAsync(() => action(main.Service));
         }
         catch (Exception ex)
         {
@@ -304,23 +341,56 @@ public sealed partial class EmployeesViewModel(MainWindowViewModel main) : Obser
         RefreshCounts();
         if (branchChanged)
             main.RefreshBranchOptions(); // «Belgilanmagan» paydo bo'lishi/yo'qolishi mumkin
-        _ = main.FaceTerminal.PushEmployeeAsync(row.Employee); // desktop → terminal (ID+ism), best-effort
+        if (activeChanged && saved)
+            Dispatcher.UIThread.Post(() => DropIfFilteredOut(row)); // CheckBox binding'i tugagach
     }
 
-    /// <summary>Xodimга terminalда yuz (foto) yuklaydi: foto tanlanadi, terminalга yoziladi (UserInfo bo'lmasa — oldin yaratiladi).</summary>
+    private bool MatchesFilter(Employee e) => Filter switch
+    {
+        EmployeeFilter.Active => e.IsActive,
+        EmployeeFilter.Inactive => !e.IsActive,
+        _ => true,
+    };
+
+    /// <summary>
+    /// «Faol» o'zgardi: filtrga endi mos kelmasa — ro'yxat darhol qayta quriladi, tanlov qo'shni qatorga (keyingisi, bo'lmasa
+    /// oldingisi). Mos kelsa («Hammasi») — qator joyida qoladi, ro'yxat qayta qurilmaydi (scroll sakramaydi).
+    /// </summary>
+    private void DropIfFilteredOut(EmployeeRowViewModel row)
+    {
+        var i = Rows.IndexOf(row);
+        if (i < 0 || MatchesFilter(row.Employee))
+            return;
+        SelectedRow = i + 1 < Rows.Count ? Rows[i + 1] : i > 0 ? Rows[i - 1] : null;
+        Load();
+    }
+
     /// <summary>Yuz biriktirish: terminalda olish yoki bor rasmni yuklash (umumiy oqim).</summary>
-    public Task EnrollFaceAsync(EmployeeRowViewModel row) => FaceEnroll.RunAsync(main, row.Employee);
+    /// <summary>Tugma bosishni o'zi yutadi — avval shu qator tanlanadi (dialog boshqa qator tanlangandek ko'rinmasin).</summary>
+    public Task EnrollFaceAsync(EmployeeRowViewModel row)
+    {
+        SelectedRow = row;
+        return FaceEnroll.RunAsync(main, row.Employee);
+    }
 
     public async Task DeleteAsync(EmployeeRowViewModel row)
     {
         if (!main.Demand(Access.Edit))
             return;
-        if (!row.CanDelete || !await main.Dialogs.ConfirmAsync(Strings.ConfirmDeleteEmployee(row.Employee.FullName)))
+        if (!row.CanDelete)
+        {
+            main.ShowError(Strings.DeleteBlocked); // 5.4: tarixli — faqat nofaol
             return;
-        var tabel = row.Employee.TabelNo;
+        }
+        if (!await main.Dialogs.ConfirmAsync(Strings.ConfirmDeleteEmployee(row.Employee.FullName)))
+            return;
+        var id = row.Employee.Id;
         if (await main.RunAsync(() => main.Service.DeleteEmployeeAsync(row.Employee)))
         {
-            _ = main.FaceTerminal.RemoveEmployeeAsync(tabel); // terminaldan ham o'chiriladi, best-effort
+            var i = Rows.IndexOf(row); // tanlov qo'shni qatorga (keyingisi, bo'lmasa oldingisi)
+            SelectedRow = i >= 0 && i + 1 < Rows.Count ? Rows[i + 1] : i > 0 ? Rows[i - 1] : null;
+            main.Payroll.Load(); // ochiq oydagi bo'sh qatori ham o'chdi
+            _ = FaceEnroll.DeleteFromTerminalsAsync(main, id); // Bosqich 5: DeleteUser buyrug'i (agent bajaradi), best-effort
             Load();
             main.RefreshBranchOptions();
         }

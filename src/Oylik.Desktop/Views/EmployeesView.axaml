@@ -35,13 +35,16 @@
     <Border Classes="card" ClipToBounds="True">
       <DataGrid x:Name="Grid" Classes="payroll employees" Classes.readonly="{Binding !Main.CanEdit}" IsReadOnly="{Binding !Main.CanEdit}"
                 ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}"
-                AutoGenerateColumns="False" CanUserSortColumns="False" CanUserReorderColumns="False"
+                AutoGenerateColumns="False" CanUserSortColumns="True" CanUserReorderColumns="False"
                 CanUserResizeColumns="True" SelectionMode="Single" GridLinesVisibility="All"
                 HeadersVisibility="Column" RowHeight="38">
+        <!-- Tartiblash: faqat Tabel va Ism (CanUserSort), bosilganda VM tartiblaydi (EmployeesView.axaml.cs: OnSorting) -->
         <DataGrid.Columns>
           <!-- H13.10: doimiy tabel raqami -->
-          <DataGridTextColumn Header="{r:T ColTabelNo}" Binding="{Binding TabelNo}" IsReadOnly="True" Width="84" CellStyleClasses="center" x:DataType="vm:EmployeeRowViewModel" />
-          <DataGridTextColumn Header="{r:T FieldName}" Binding="{Binding NameText, UpdateSourceTrigger=LostFocus}" Width="2*" CellStyleClasses="name" x:DataType="vm:EmployeeRowViewModel" />
+          <DataGridTextColumn Header="{r:T ColTabelNo}" Binding="{Binding TabelNo}" IsReadOnly="True" Width="84" CellStyleClasses="center" x:DataType="vm:EmployeeRowViewModel"
+                              Tag="sort-tabel" CanUserSort="True" />
+          <DataGridTextColumn Header="{r:T FieldName}" Binding="{Binding NameText, UpdateSourceTrigger=LostFocus}" Width="2*" CellStyleClasses="name" x:DataType="vm:EmployeeRowViewModel"
+                              Tag="sort-name" CanUserSort="True" />
           <DataGridTemplateColumn Header="{r:T ColBranch}" Width="150">
             <DataGridTemplateColumn.CellTemplate>
               <DataTemplate x:DataType="vm:EmployeeRowViewModel">

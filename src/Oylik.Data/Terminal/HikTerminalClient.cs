@@ -9,6 +9,9 @@ namespace Oylik.Data.Terminal;
 /// <summary>Terminal ma'lumoti (ISAPI /System/deviceInfo).</summary>
 public sealed record TerminalInfo(string Model, string SerialNumber, string Firmware, string DeviceName);
 
+/// <summary>Bosqich 4 #1: terminal xotirasidagi xodim. <see cref="EmployeeNo"/> = <c>Employee.TabelNo</c> (matn — terminal har qanday qiymat saqlaydi).</summary>
+public sealed record TerminalUser(string EmployeeNo, string Name, bool Enabled, bool HasFace);
+
 /// <summary>
 /// Yuz tanish voqeasi (ISAPI AcsEvent, major=5 minor=75). <see cref="SerialNo"/> — qurilmada o'suvchi noyob raqam
 /// (idempotentlik kaliti/kursor). <see cref="EmployeeNo"/> — terminaldagi "Xodim ID" (bizda <c>Employee.TabelNo</c>).
@@ -318,6 +321,19 @@ public sealed class HikTerminalClient : IDisposable
     public async Task<HashSet<int>> ListFacedTabelsAsync(CancellationToken ct = default)
     {
         var result = new HashSet<int>();
+        foreach (var u in await ListUsersAsync(ct))
+            if (u.HasFace && int.TryParse(u.EmployeeNo, out var tabel))
+                result.Add(tabel);
+        return result;
+    }
+
+    /// <summary>
+    /// Bosqich 4 #1: terminal xotirasidagi barcha xodimlar (UserInfo/Search, sahifalab): employeeNo, ism, faol (Valid.enable),
+    /// yuz bor (numOfFace&gt;0). Yuz rasmi olinmaydi. Terminal tartibida.
+    /// </summary>
+    public async Task<IReadOnlyList<TerminalUser>> ListUsersAsync(CancellationToken ct = default)
+    {
+        var result = new List<TerminalUser>();
         var searchId = Guid.NewGuid().ToString("N");
         var position = 0;
         while (true)
@@ -333,9 +349,12 @@ public sealed class HikTerminalClient : IDisposable
                 break;
             foreach (var u in list.EnumerateArray())
             {
-                var face = u.TryGetProperty("numOfFace", out var nf) ? nf.GetInt32() : 0;
-                if (face > 0 && u.TryGetProperty("employeeNo", out var en) && int.TryParse(en.GetString(), out var tabel))
-                    result.Add(tabel);
+                var employeeNo = u.TryGetProperty("employeeNo", out var en) ? en.GetString()?.Trim() ?? "" : "";
+                var name = u.TryGetProperty("name", out var nm) ? nm.GetString()?.Trim() ?? "" : "";
+                var enabled = !(u.TryGetProperty("Valid", out var valid) && valid.TryGetProperty("enable", out var e)
+                                && e.ValueKind == JsonValueKind.False);
+                var face = u.TryGetProperty("numOfFace", out var nf) && nf.TryGetInt32(out var faces) && faces > 0;
+                result.Add(new TerminalUser(employeeNo, name, enabled, face));
             }
             position += count;
             var status = s.TryGetProperty("responseStatusStrg", out var rs) ? rs.GetString() : "OK";
@@ -485,6 +504,71 @@ public sealed class HikTerminalClient : IDisposable
         catch (HttpRequestException ex)
         {
             throw new TerminalException($"Terminalga ulanib bo'lmadi: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Terminaldagi xodim yuz rasmi (tiklash: terminal → server yuz importi, agent ishlatadi). FDSearch (FPID = tabel) →
+    /// MatchList[0].faceURL → GET (shu Digest ulanish bilan) → JPEG baytlar. Yuz yo'q / MatchList bo'sh / «NO MATCH» → null;
+    /// tarmoq yoki terminal xatosi → <see cref="TerminalException"/>.
+    /// </summary>
+    public async Task<byte[]?> DownloadFaceAsync(string employeeNo, CancellationToken ct = default)
+    {
+        var body = JsonSerializer.Serialize(new
+        {
+            searchResultPosition = 0,
+            maxResults = 1,
+            faceLibType = "blackFD",
+            FDID = "1",
+            FPID = employeeNo,
+        });
+        string faceUrl;
+        try
+        {
+            using var content = new StringContent(body, Encoding.UTF8, "application/json");
+            using var resp = await _http.PostAsync(new Uri(_base, "ISAPI/Intelligent/FDLib/FDSearch?format=json"), content, ct);
+            if (resp.StatusCode == HttpStatusCode.NotFound)
+                return null; // ba'zi proshivkalar yuz yo'q bo'lsa 404
+            await EnsureOkAsync(resp, ct);
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            if (!doc.RootElement.TryGetProperty("MatchList", out var list) || list.ValueKind != JsonValueKind.Array)
+                return null;
+            var match = list.EnumerateArray()
+                .FirstOrDefault(m => !m.TryGetProperty("FPID", out var id) || id.ValueKind != JsonValueKind.String || id.GetString() == employeeNo);
+            if (match.ValueKind != JsonValueKind.Object
+                || !match.TryGetProperty("faceURL", out var url) || url.ValueKind != JsonValueKind.String
+                || string.IsNullOrWhiteSpace(faceUrl = url.GetString()!))
+                return null;
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new TerminalException($"Terminalga ulanib bo'lmadi: {ex.Message}");
+        }
+        catch (JsonException)
+        {
+            throw new TerminalException("Terminal javobi tushunarsiz (FDSearch).");
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TerminalException("Terminal javob bermadi (vaqt tugadi).");
+        }
+
+        try
+        {
+            using var resp = await _http.GetAsync(new Uri(_base, faceUrl), ct); // mutlaq URL ham, nisbiy ham
+            if (resp.StatusCode == HttpStatusCode.NotFound)
+                return null;
+            await EnsureOkAsync(resp, ct);
+            var bytes = await resp.Content.ReadAsByteArrayAsync(ct);
+            return bytes.Length > 0 ? bytes : null;
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new TerminalException($"Terminalga ulanib bo'lmadi: {ex.Message}");
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TerminalException("Terminal javob bermadi (vaqt tugadi).");
         }
     }
 

@@ -6,8 +6,12 @@ public enum DomainError
     PeriodClosed,
     /// <summary>Args: oy (MonthKey).</summary>
     PeriodExists,
-    /// <summary>Args: keyingi oy (MonthKey) [, qayta ochilayotgan oy (MonthKey)].</summary>
+    /// <summary>Yopishda keyingi oy yopiq (zaxira tekshiruv). Args: keyingi oy (MonthKey).</summary>
     NextPeriodClosed,
+    /// <summary>R5: ochiq oy bor — yangi oy ochilmaydi. Args: ochiq oy (MonthKey).</summary>
+    OpenPeriodExists,
+    /// <summary>R6.5: oldingi oy ochiq — bu oy yopilmaydi. Args: eng eski ochiq oy (MonthKey).</summary>
+    PreviousPeriodOpen,
     InvalidDaysWorked,
     InvalidAmount,
     LineNotEmpty,

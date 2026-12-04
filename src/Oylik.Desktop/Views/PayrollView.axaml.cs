@@ -1,6 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using Oylik.Desktop.Resources;
 using Oylik.Desktop.ViewModels;
 
@@ -31,6 +33,8 @@ public partial class PayrollView : UserControl
         Grid.CellEditEnded += (_, _) => _editing = false;
         Grid.AddHandler(KeyDownEvent, OnGridKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         Grid.CellPointerPressed += OnCellPointerPressed;
+        Grid.AddHandler(PointerPressedEvent, OnGridRightPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        Grid.AddHandler(ContextRequestedEvent, OnGridContextRequested, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         Grid.LayoutUpdated += (_, _) => SyncFooter();
         DataContextChanged += (_, _) =>
@@ -75,6 +79,29 @@ public partial class PayrollView : UserControl
             SearchBox.SelectAll();
             e.Handled = true;
         }
+    }
+
+    /// <summary>
+    /// O'ng tugma DataGrid'da qatorni tanlamaydi — menyu (Hisob varaqasi) eski SelectedRow bilan ishlar edi. Kursor ostidagi
+    /// qator avval tanlanadi (ochiq tahrir saqlanadi), so'ng menyu ochiladi.
+    /// </summary>
+    private void OnGridRightPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(Grid).Properties.IsRightButtonPressed)
+            return;
+        if ((e.Source as Visual)?.FindAncestorOfType<DataGridRow>(includeSelf: true)?.DataContext is not PayrollRowViewModel row)
+            return;
+        Grid.CommitEdit();
+        Grid.SelectedItem = row;
+        if (Vm is { } vm)
+            vm.SelectedRow = row;
+    }
+
+    /// <summary>Menyu faqat qator ustida (sarlavha yoki bo'sh joyda — ochilmaydi: qaysi xodimligi noaniq).</summary>
+    private void OnGridContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        if ((e.Source as Visual)?.FindAncestorOfType<DataGridRow>(includeSelf: true)?.DataContext is not PayrollRowViewModel)
+            e.Handled = true;
     }
 
     /// <summary>Аванс katagiga bir marta bosish → Avanslar oynasi.</summary>

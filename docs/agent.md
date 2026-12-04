@@ -1,21 +1,36 @@
-# Oylik.Agent — fon xizmati (Bosqich 2)
+# Oylik.Agent — terminal ko'prigi (Bosqich 5: zanjir)
 
-Desktop ochiq bo'lmasa ham yuz terminali davomatini yig'ib, lokal bazaga yozadi va serverga yetkazadi.
-Oynasi yo'q (Startup rejimida faqat tray ikonasi). Desktop bilan **bitta baza** (`%LOCALAPPDATA%\Oylik\oylik.db` yoki `OYLIK_HOME`) ishlatiladi.
+Zanjir: **Desktop ↔ Server ↔ Agent ↔ Terminal**. Agent terminal turgan tarmoqdagi kompyuterda turadi (tray), faqat
+server (HTTP + SignalR) va Hikvision terminal (ISAPI) bilan gaplashadi. Desktop terminalga to'g'ridan-to'g'ri ulanmaydi,
+agent esa desktop bazasiga tegmaydi: o'z bazasi — `%LOCALAPPDATA%\Oylikgent.db` (yoki `OYLIK_HOMEgent.db`, `--home`).
+Bu kesh: yo'qolsa serverdan tiklanadi (faqat sozlamalar qayta kiritiladi). Pul ma'lumoti yo'q.
 
-- Har 10 soniyada: desktop yozgan o'zgarishlarni bazadan oladi (xodimlar, qo'lda tuzatishlar, sozlamalar), keyin terminalni so'raydi (yangi keldi-ketdi). IP o'zgarsa, terminalni seriya raqami bo'yicha qayta topadi.
-- Har 60 soniyada server bilan sinxronlanadi (server sozlangan bo'lsa).
-- Oylik qatorlariga tegmaydi. Ish haqi hisobi desktopda qoladi.
-- Terminalni faqat bitta jarayon so'raydi. Agent nomli mutex ushlab turadi (`Global\Oylik.TerminalPoller.<baza-xeshi>`). Desktop shu mutexni ko'rsa, terminal va serverga o'zi ulanmaydi, faqat ko'rsatadi: sidebar'da «fon xizmati orqali» yozuvi chiqadi. Agent to'xtasa, desktop darhol o'zi so'rashga qaytadi.
+Sikl (har 10 s; server turtkisi — SignalR — kelganda darhol):
+
+- **Xodimlar** server → agent (`GET /api/employees?updatedSince`, turtki yoki har 5 daqiqada) → terminalga `UpsertUser`
+  (ID = tabel raqami, ism; nofaol — bloklanadi, yuzi qoladi). Faqat o'zgargan xodim qayta yoziladi.
+- **Davomat** terminal → agent → server: yuz voqealari o'qiladi, Keldi/Ketdi **agentda** hal qilinadi (qo'lda rejimda xodim
+  tanlagan tugma; avto rejimda almashinuv: 1-tanish Keldi, keyingisi Ketdi; 2 daqiqa ichidagi takror tanish — o'tkaziladi),
+  voqea Id deterministik (`hik:{seriya}:{SerialNo}` — server takrorni rad etadi), outbox → `POST /api/attendance/events`.
+  Server yo'q bo'lsa voqealar agent.db da turadi, server qaytganda ketadi.
+- **Buyruqlar** desktop → server → agent (`GET /api/terminal/commands?pending=true`, turtki yoki har 5 s): yuz olish
+  (terminal kamerasi → JPEG serverga va terminalga), rasm yuklash, xodimni o'chirish, hammasini qayta yozish (serverdagi
+  yuzlar bilan), rejim (ekranda Kelish/Ketish), tozalash. Natija → `POST …/{id}/result`. Terminal ulanmagan bo'lsa buyruq
+  darhol xato bilan qaytariladi (desktop 60 s kutmaydi).
+- **Holat** agent → server (`PUT /api/terminal/status`, har 60 s yoki o'zgarishda): ulangan/xato, seriya, IP, model, oxirgi
+  so'rov, terminaldagi xodim soni, yuzli tabellar. Desktop «Terminal» sahifasida ko'rsatadi.
+- **Import** terminal → server: terminalda bor, serverda yo'q tabel → yangi xodim (ism terminaldan) serverga (`PUT /api/employees`,
+  agent kaliti faqat yangi tabel yaratadi). Shunda yuz terminalning o'zida olinadi, desktop o'rnatish shart emas.
+- IP o'zgarsa terminal seriya raqami bo'yicha tarmoqdan qayta topiladi (20 s → 2 daqiqagacha pauza bilan).
 - Bir baza uchun ikkinchi agent ishga tushmaydi (mutex band bo'lsa darhol chiqadi).
-- Log: `<baza papkasi>\logs\agent-YYYYMMDD.log`.
+- Log: `<papka>\logsgent-YYYYMMDD.log`.
 
 ## Agent ishlayotganini qanday ko'rish mumkin
 
 | Rejim | Tray ikonasi | Qayerda ko'rinadi |
 |---|---|---|
-| B — Startup (foydalanuvchi kirganda) | **bor** | soat yonida (tray) Oylik ikonasi + desktop sidebar + log |
-| A — Windows service | yo'q (service UI'siz sessiyada ishlaydi) | desktop sidebar'da «fon xizmati orqali» + log |
+| B — Startup (foydalanuvchi kirganda) | **bor** | soat yonida (tray) Oylik ikonasi + desktop «Terminal» sahifasi (server orqali) + log |
+| A — Windows service | yo'q (service UI'siz sessiyada ishlaydi) | desktop «Terminal» sahifasi (server orqali) + log |
 
 **Agent ishlayotgani ko'rinib turishi kerak bo'lsa — B (Startup) variantini tanlang.**
 
@@ -31,9 +46,59 @@ Tray ikonasi (B rejimi):
 - O'ng tugma bosilsa, menyu chiqadi:
   - holat qatorlari;
   - «Holat» — holat oynasini ochadi;
+  - «Sozlamalar…» — agentning o'z sozlamalari (server va terminal; pastda «Faqat agent» bo'limi);
   - «Loglarni ochish» — log papkasini ochadi;
-  - «Chiqish» — agentni to'xtatadi. Desktop shundan keyin terminal va serverga o'zi ulanadi.
-- Matnlar desktopda tanlangan tilda chiqadi.
+  - «Chiqish» — agentni to'xtatadi (terminal davomati to'xtaydi, desktop «Terminal» sahifasida eskirgan holat ko'rinadi).
+- Matnlar — agent sozlamasidagi tilda (sukut: o'zbek lotin).
+
+### Tray ikonasi ko'rinmasa
+
+Windows 11 **yangi exe yo'lidagi** tray ikonasini avtomatik yashirin ro'yxatga («^» tugmasi ostiga) qo'yadi. Agent nashr
+yo'li o'zgarsa (masalan `bin\Release` → `publish\release\agent`, yoki yangi papkaga o'rnatish) ikona yashirin bo'ladi — bu
+agent xatosi emas, agent ishlayapti (log va desktop «Terminal» sahifasi buni ko'rsatadi). Ko'rsatish:
+
+- Sozlamalar → Shaxsiylashtirish → Vazifalar paneli → «Boshqa tizim tray ikonalari» → **Oylik.Agent** → yoqish; yoki
+  «^» ni ochib Oylik ikonasini tray'ga sudrab o'tkazish.
+- Texnik yo'l (skript/uzoqdan): `HKCU\Control Panel\NotifyIconSettings\<id>` kalitlari ichidan `ExecutablePath` agent exe
+  yo'liga teng bo'lganini topib `IsPromoted` = 1 (DWORD) qo'yiladi, so'ng agent qayta ishga tushiriladi:
+
+  ```powershell
+  $exe = 'D:\...\Oylik.Agent.exe'   # agentning haqiqiy yo'li
+  Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' |
+    Where-Object { (Get-ItemProperty $_.PSPath).ExecutablePath -eq $exe } |
+    ForEach-Object { Set-ItemProperty $_.PSPath -Name IsPromoted -Value 1 -Type DWord }
+  ```
+
+Mijozga o'rnatishda (va agent yo'li o'zgarganda) shu qadam bajarilsin. Agent kodi (TrayApp) bunga aralashmaydi.
+
+## O'rnatish: agent kompyuteri (desktop shart emas)
+
+Terminal turgan tarmoqdagi kompyuterda **faqat `Oylik.Agent.exe`** turadi: desktop asosiy kompyuterda qoladi (hisob-kitob), agent esa
+terminal davomatini va terminalda qo'shilgan xodimlarni serverga yetkazadi. Yuz terminalning o'zida olinadi (terminal menyusi:
+foydalanuvchi qo'shish → yuz).
+
+1. **Asosiy kompyuterda** (desktop, serverga ulangan): Sozlamalar → Server → «Ulanish kodi yaratish». Kod 6 xonali, 10 daqiqa
+   amal qiladi, bir martalik. Shu ekrandagi **Kompyuter ID** ham kerak bo'ladi.
+2. **Agent kompyuterida** `Oylik.Agent.exe` ni ishga tushiring (B variant — Startup; yuqorida). Tray ikonasi → o'ng tugma → **«Sozlamalar…»**.
+3. **Server** bo'limi (faqat «mavjud o'rnatmaga ulanish»; yangi ro'yxatdan o'tish agentda yo'q — ro'yxat kaliti kerak emas):
+   server lokal va/yoki global manzili, asosiy kompyuter ID, kod → «Ulanish». Holat qatori: «Ulangan · Kompyuter ID: …».
+   Kalit shu Windows foydalanuvchisi uchun shifrlanadi (DPAPI) — agent keyin ham **shu hisobdan** ishlashi kerak.
+   Agent kaliti cheklangan: xodimlar (o'qish + faqat yangi tabel), davomat yuborish, buyruqlar, terminal holati.
+   Server manzili keyin o'zgarsa (tarmoq manzili yoki domen) — yangi manzilni kiritib **«Manzillarni saqlash»**: yangi manzil
+   mavjud kalit bilan tekshiriladi, faqat manzillar yoziladi (kalit, Kompyuter ID, kursorlar o'sha) — yangi ulanish kodi kerak emas.
+   Tugma faqat ulangan agentda yoqiq.
+4. **Terminal** bo'limi: terminal manzili (IP), admin paroli, ☑ «Terminaldan davomat o'qilsin», ☑ «Ekranda Kelish/Ketish»
+   (xodim tanlasin). «Tekshirish» — qurilma javobini ko'rsatadi; «Saqlash» — terminal rejimini o'rnatadi va saqlaydi.
+   Parol maydoni bo'sh qoldirilsa saqlangan parol o'zgarmaydi.
+5. Oyna yopilgach (yoki har saqlashda) agent darhol yangi sozlama bilan ishlaydi: terminal so'raladi, server bilan sinxronlanadi.
+   Holat tray ikonasida va «Holat» oynasida.
+
+Terminaldan xodim importi: har 60 s (holat hisoboti bilan) terminaldagi foydalanuvchilar o'qiladi (employeeNo = tabel raqami).
+Serverda yo'q tabel → yangi xodim (ism terminaldan) serverga; bor tabel → tegilmaydi; raqam bo'lmagan employeeNo — o'tkaziladi.
+Natija logda: `Terminaldan xodim importi: yangi N, bor M, o'tkazildi K`.
+
+Desktop bilan bir kompyuterda bo'lsa ham bazalar alohida (`oylik.db` — desktop, `agent.db` — agent); agent sozlamasi faqat
+tray «Sozlamalar…» oynasida.
 
 Agent oddiy foydalanuvchi sessiyasida ishga tushsa, tray o'zi yoqiladi. Service sifatida ishga tushsa, tray ochilmaydi. `--no-tray` parametri tray'ni foydalanuvchi sessiyasida ham o'chiradi.
 
@@ -49,13 +114,51 @@ Parametrlar:
 
 - `--home <papka>` — baza papkasi. Berilmasa: `OYLIK_HOME`, bo'lmasa `%LOCALAPPDATA%\Oylik`.
 - `--no-tray` — foydalanuvchi sessiyasida ham tray ikonasisiz ishlaydi.
+- `--snapshot <papka>` — «Sozlamalar» oynasini 3 tilda (Server/Terminal varaqlari) PNG ga chizadi va chiqadi (UI tekshiruvi; `--home` scratch papka bilan).
+
+## Ikki manzil, server kimligi, manzilni o'zi topish (TZ 6.1)
+
+Agent ham desktop kabi `ServerConnection` bilan ishlaydi (lokal — asosiy, global — zaxira; bitta kalit):
+
+- **Yo'naltirish.** So'rov lokalga; ulanish umuman o'rnatilmasa (rad etildi, DNS, 3 s ulanish timeout'i) — global tekshirilib shu
+  so'rov bir marta globalga, keyingilar globalda qoladi; lokal har 30 s **fonda** tekshiriladi, tirilsa qaytiladi. Serverga yetib
+  borib uzilgan so'rov (masalan voqea POST) zaxirada takrorlanmaydi — outbox keyingi tick'da qayta uradi (voqea Id deterministik —
+  takror zararsiz). Yo'l almashganda SignalR hub tirik manzil bilan qayta quriladi.
+- **Server kimligi.** Birinchi muvaffaqiyatli ulanishda serverning `ServerId` si `agent.db` ga eslab qolinadi (JOIN'da ham, siklda
+  ham). Shundan keyin boshqa ID (yoki ID'siz) qaytargan manzilga kalit/kod/voqea yuborilmaydi — holatda «Manzil boshqa serverga
+  tegishli», keyingi tick'da qayta. Sozlamalar → Server: ikkala manzil anonim health bilan tekshiriladi; ikki xil ID → saqlanmaydi
+  («Lokal va global manzil boshqa-boshqa serverga tegishli»); eslab qolingandan boshqa server → tasdiq «Shu serverga o'tilsinmi?
+  Ulanish kaliti bekor bo'ladi…» (standart tugma **«Yo'q»**, Enter rad etadi): «Ha» → yangi `ServerId`, kalit o'chadi, holat
+  «Ulanmagan», hub to'xtaydi — asosiy kompyuterdan yangi ulanish kodi bilan qaytadan ulanish kerak (Kompyuter ID qoladi). ID
+  qaytarmaydigan eski server faqat hali hech narsa eslab qolinmagan bo'lsa qabul qilinadi.
+- **Manzilni o'zi topish.** Sozlamada faqat global yozilib «Ulanish»/«Manzillarni saqlash» bosilsa — LAN'dan `ServerId` bo'yicha
+  qidiriladi (shlyuzi bor adapterlarning xususiy /24 diapazoni, `lanPort`/5000), topilsa `http://ip:port` lokalga avtomatik yoziladi
+  (xabarda ko'rinadi), topilmasa faqat domen qoladi. Ish o'rtasida lokal IP javob bermasa ham qidirilib lokal yangilanadi (5
+  daqiqada ko'pi bilan bir marta; domen/kompyuter nomi lokal almashtirilmaydi). Log: `Server lokal manzili topildi: …`.
+
+## Tiklash (agent bazasi yo'qolganda / yangi agent)
+
+`agent.db` — kesh; yo'qolsa yoki agent boshqa kompyuterga ko'chsa, sozlamalar (JOIN + terminal) qayta kiritiladi, qolgani o'zi tiklanadi:
+
+- **Davomat tarixi.** Kursor 0 (yangi baza) bo'lgan birinchi pollda agent terminaldan oxirgi **30 kun** voqealarini o'qiydi
+  (`AgentBridgeOptions.InitialLookBack`), Keldi/Ketdi qarorini tartib bilan chiqaradi va serverga yuboradi. Voqea Id
+  deterministik (`hik:{terminal seriya}:{voqea SerialNo}`) — serverda allaqachon bor voqealar «takror» deb qaytadi va qayta
+  yozilmaydi; agent ularni yetkazilgan deb belgilaydi. Tartib: avval terminaldagi serverda yo'q tabellar xodim sifatida
+  serverga (import), so'ng voqealar — shunda noma'lum tabel voqealari ham tushadi. Server bo'lmasa (oflayn) dastlabki import
+  keyingi pollga qoldiriladi (kursor 0 qoladi). Log: `Terminaldan dastlabki import: N voqea (30 kun)`.
+- **Xodimlar.** Serverdan to'liq tortiladi; terminaldagi serverda yo'q tabellar serverga yaratiladi (yuqoridagi import).
+- **Yuzlar.** Har holat oralig'ida (60 s) terminal foydalanuvchilari ro'yxati bilan: terminalda yuzi bor, agent hali yuzini
+  yozmagan/tekshirmagan xodim — serverda yuz yo'q bo'lsa terminaldan yuklab serverga qo'yiladi (server mavjud yuz ustiga
+  yozmaydi); serverda bor bo'lsa terminaldagisi qoladi, faqat belgilanadi (qayta yuklanmaydi). Har xodim bir marta; terminal
+  xatosi — keyingi oraliqda qayta. Yangi agentning birinchi yozuvida ham terminaldagi mavjud yuz ustiga serverdagisi
+  yozilmaydi. Log: `Terminaldan serverga N yuz ko'chirildi`.
 
 ## Muhim: qaysi Windows foydalanuvchisi
 
 Agent desktop ishlatadigan **o'sha Windows foydalanuvchisi** nomidan ishlashi kerak. Sabablari:
 
-1. Baza shu foydalanuvchining `%LOCALAPPDATA%\Oylik` papkasida joylashgan.
-2. Terminal paroli va server kaliti bazada DPAPI (CurrentUser) bilan shifrlangan. Boshqa hisob, masalan `LocalSystem`, ularni ocha olmaydi. Bunday holda agent ishlaydi, lekin terminal va serverga ulanmaydi.
+1. Baza (`agent.db`) shu foydalanuvchining `%LOCALAPPDATA%\Oylik` papkasida joylashgan.
+2. Terminal paroli va server kaliti bazada DPAPI (CurrentUser) bilan shifrlangan. Boshqa hisob, masalan `LocalSystem`, ularni ocha olmaydi. Bunday holda agent ishlaydi, lekin terminal va serverga ulanmaydi (tray «Sozlamalar»da aniq xabar).
 
 Service'ni `LocalSystem` nomidan o'rnatmang.
 
@@ -104,7 +207,8 @@ Ikkalasini birga o'rnatmang. Ikkinchi nusxa mutex'ni band ko'rib darhol chiqadi,
 ## Tekshirish
 
 1. `logs\agent-*.log` faylida `Oylik.Agent ishga tushdi: ... rejim: tray` (Startup) yoki `rejim: headless` (service) yozuvi bor. Startup rejimida tray'da Oylik ikonasi ham ko'rinadi.
-2. Desktop'ni oching: sidebar'da «Server: fon xizmati orqali», Sozlamalar → Face ID terminal bo'limida «Terminal: fon xizmati orqali · oxirgi HH:mm» chiqadi.
-3. Terminalda yuz tanitib ko'ring. Desktop ochiq bo'lsa, 10–20 soniyada Davomat ekranida ko'rinadi.
+2. Tray → «Sozlamalar…»: Server «Ulangan · Kompyuter ID: …», Terminal «Tekshirish» → qurilma javobi.
+3. Desktop (serverga ulangan) → «Terminal» sahifasi: agent holati (ulangan, seriya, IP, xodim/yuz soni, oxirgi so'rov ≤ 60 s).
+4. Terminalda yuz tanitib ko'ring. 10–20 soniyada serverga yetadi, desktop Davomat ekranida ko'rinadi.
 
 Agentni qo'lda sinash uchun: `Oylik.Agent.exe --home <scratch papka>`. To'xtatish: tray menyusida «Chiqish» (`--no-tray` bilan ishga tushgan bo'lsa — Task Manager).

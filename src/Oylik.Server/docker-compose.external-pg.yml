@@ -12,6 +12,7 @@ services:
   oylik-server:
     environment:
       ConnectionStrings__Oylik: ${OYLIK_DB_CONNECTION:?OYLIK_DB_CONNECTION berilishi shart (tashqi PostgreSQL ulanish satri)}
+      Server__LanPort: ${OYLIK_PORT:-5000}
     depends_on: !reset {}
     extra_hosts:
       - "host.docker.internal:host-gateway"

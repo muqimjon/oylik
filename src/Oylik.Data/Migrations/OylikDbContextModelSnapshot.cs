@@ -130,6 +130,9 @@ namespace Oylik.Data.Migrations
                     b.Property<bool>("RealtimeEnabled")
                         .HasColumnType("INTEGER");
 
+                    b.Property<Guid?>("ServerId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ServerUrl")
                         .HasColumnType("TEXT");
 
@@ -138,24 +141,6 @@ namespace Oylik.Data.Migrations
 
                     b.Property<int>("TabelBase")
                         .HasColumnType("INTEGER");
-
-                    b.Property<bool>("TerminalEnabled")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<long>("TerminalLastSerial")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("TerminalPassword")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("TerminalRequireConfirm")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("TerminalSerial")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("TerminalUrl")
-                        .HasColumnType("TEXT");
 
                     b.Property<int>("Theme")
                         .HasColumnType("INTEGER");

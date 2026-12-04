@@ -10,7 +10,7 @@ namespace Oylik.Desktop.ViewModels;
 
 /// <summary>Oylik jadvalining bitta qatori. Tahrirlanadigan ustunlar matn sifatida bog'lanadi va tasdiqlanganda darhol saqlanadi.</summary>
 public sealed partial class PayrollRowViewModel(PayrollViewModel parent, PayrollPeriod period, PayrollLine line, Employee employee)
-    : ObservableObject
+    : GridRowViewModel
 {
     private static readonly IBrush Ink = Palette.Get("InkBrush");
     private static readonly IBrush Manual = Palette.Get("ManualBrush");
@@ -23,15 +23,28 @@ public sealed partial class PayrollRowViewModel(PayrollViewModel parent, Payroll
     public PayrollPeriod Period { get; } = period;
 
     /// <summary>Terminal yoqilgan bo'lsa — qatorda «yuz qo'shish» tugmasi ko'rinadi.</summary>
-    public bool TerminalEnabled => parent.Main.FaceTerminal.IsEnabled;
+    public bool TerminalEnabled => parent.Main.Terminal.IsEnabled;
 
     /// <summary>Terminalda shu xodimning yuzi bormi — ikona rangi (yashil/kulrang) va maslahat shunga qarab.</summary>
-    public bool HasFace => Employee.TabelNo > 0 && parent.Main.FaceTerminal.FacedTabels.Contains(Employee.TabelNo);
+    public bool HasFace => Employee.TabelNo > 0 && parent.Main.Terminal.FacedTabels.Contains(Employee.TabelNo);
     public IBrush FaceBrush => HasFace ? Faced : NoFace;
     public string FaceTip => HasFace ? Strings.TerminalFaceHas : Strings.TerminalEnrollFace;
 
+    /// <summary>Tugma bosishni o'zi yutadi — avval shu qator tanlanadi (dialog boshqa qator tanlangandek ko'rinmasin).</summary>
     [RelayCommand]
-    private Task EnrollFace() => FaceEnroll.RunAsync(parent.Main, Employee);
+    private Task EnrollFace()
+    {
+        parent.SelectedRow = this;
+        return FaceEnroll.RunAsync(parent.Main, Employee);
+    }
+
+    /// <summary>Qatordagi hisob varaqasi tugmasi: avval shu qator tanlanadi, keyin oyna (5.11).</summary>
+    [RelayCommand]
+    private Task ShowPayslip()
+    {
+        parent.SelectedRow = this;
+        return parent.ShowPayslipCommand.ExecuteAsync(this);
+    }
 
     [ObservableProperty] private int _no;
 
@@ -40,7 +53,8 @@ public sealed partial class PayrollRowViewModel(PayrollViewModel parent, Payroll
     [NotifyPropertyChangedFor(nameof(NameBackground), nameof(NameTip))]
     private LiveNameMark? _mark;
 
-    public IBrush? NameBackground => Mark?.Background;
+    /// <summary>Belgi yo'q — Transparent (null emas): null fonli katak hit-test qilinmaydi va bosish qatorni tanlamas edi.</summary>
+    public IBrush NameBackground => Mark?.Background ?? Brushes.Transparent;
     public string? NameTip => Mark?.Tip;
 
     public string SalaryText
@@ -151,7 +165,8 @@ public sealed partial class PayrollRowViewModel(PayrollViewModel parent, Payroll
         OnPropertyChanged(nameof(AttendanceTip));
     }
 
-    public void Refresh() => OnPropertyChanged(string.Empty);
+    /// <summary>Faqat yuz ikonasi (terminal holati).</summary>
+    public void RefreshFace() => Raise(nameof(TerminalEnabled), nameof(HasFace), nameof(FaceBrush), nameof(FaceTip));
 
     /// <summary>Noto'g'ri qiymat — eski qiymatni qaytarish (binding tugagach).</summary>
     private void Reject(string message)

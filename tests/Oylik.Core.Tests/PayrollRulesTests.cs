@@ -128,6 +128,33 @@ public class PayrollRulesTests
         act.Should().Throw<DomainException>().Which.Error.Should().Be(DomainError.PeriodExists);
     }
 
+    [Fact]
+    public void R5_new_period_is_rejected_while_a_period_is_open()
+    {
+        var engine = NewEngine();
+        var sep = engine.CreatePeriod(new MonthKey(2026, 9), [], []);
+
+        var act = () => engine.CreatePeriod(new MonthKey(2026, 10), [], [sep]);
+
+        var ex = act.Should().Throw<DomainException>().Which;
+        ex.Error.Should().Be(DomainError.OpenPeriodExists);
+        ex.Args.Should().Equal(sep.Key);
+    }
+
+    [Fact]
+    public void R5_new_period_is_created_when_all_periods_are_closed()
+    {
+        var engine = NewEngine();
+        var employee = engine.CreateEmployee("Санжар", 5_000_000);
+        var sep = engine.CreatePeriod(new MonthKey(2026, 9), [employee], []);
+        engine.Close(sep, null, [employee]);
+
+        var oct = engine.CreatePeriod(new MonthKey(2026, 10), [employee], [sep]);
+
+        oct.IsClosed.Should().BeFalse();
+        oct.FindLine(employee.Id).Should().NotBeNull();
+    }
+
     // ----- R6 -----
 
     private (PayrollEngine engine, Employee employee, PayrollPeriod sep, PayrollLine line) SeptemberWithDebt()
@@ -167,7 +194,8 @@ public class PayrollRulesTests
     {
         var (engine, employee, sep, _) = SeptemberWithDebt();
         employee.IsActive = false;
-        var oct = engine.CreatePeriod(new MonthKey(2026, 10), [employee], [sep]);
+        // Oktabr allaqachon bor, sentyabr ochiq — masalan, sentyabr qayta ochilgan (R8); R5 guard'i bu holatni yaratmaydi
+        var oct = engine.CreatePeriod(new MonthKey(2026, 10), [employee], []);
         oct.Lines.Should().BeEmpty();
 
         engine.Close(sep, oct, [employee]);
@@ -196,7 +224,7 @@ public class PayrollRulesTests
         var oct = engine.Close(sep, null, [employee]).NextPeriod!;
         var octLine = oct.FindLine(employee.Id)!;
 
-        var removed = engine.Reopen(sep, oct);
+        var removed = engine.Reopen(sep, [sep, oct]).RemovedAdvances;
         removed.Should().ContainSingle();
         octLine.Advances.Should().BeEmpty();
         sep.Status.Should().Be(PeriodStatus.Open);
@@ -252,15 +280,83 @@ public class PayrollRulesTests
 
     // ----- R8 -----
 
-    [Fact]
-    public void R8_reopen_is_blocked_when_next_period_is_closed()
+    /// <summary>Sentyabr (qarz) → Oktabr → Noyabr yopiq, Dekabr ochiq: har biri keyingisiga 1 200 000 qarz ko'chirgan.</summary>
+    private (PayrollEngine engine, Employee employee, PayrollPeriod[] all) FourMonthChain()
     {
         var (engine, employee, sep, _) = SeptemberWithDebt();
-        var oct = engine.Close(sep, null, [employee]).NextPeriod!;
-        engine.Close(oct, null, [employee]);
+        var oct = engine.Close(sep, null, [employee], [sep]).NextPeriod!;
+        var nov = engine.Close(oct, null, [employee], [sep, oct]).NextPeriod!;
+        var dec = engine.Close(nov, null, [employee], [sep, oct, nov]).NextPeriod!;
+        dec.IsClosed.Should().BeFalse();
+        foreach (var p in new[] { oct, nov, dec })
+            p.FindLine(employee.Id)!.Advances.Should().ContainSingle(a => a.Kind == AdvanceKind.CarryOverDebt).Which.Amount.Should().Be(1_200_000);
+        return (engine, employee, [sep, oct, nov, dec]);
+    }
 
-        engine.Invoking(e => e.Reopen(sep, oct))
-            .Should().Throw<DomainException>().Which.Error.Should().Be(DomainError.NextPeriodClosed);
+    private static IEnumerable<Advance> Debts(PayrollPeriod p) => p.Lines.SelectMany(l => l.Advances).Where(a => a.Kind == AdvanceKind.CarryOverDebt);
+
+    [Fact]
+    public void R8_reopening_an_old_month_reopens_every_later_closed_month_newest_first()
+    {
+        var (engine, _, all) = FourMonthChain();
+        var (sep, oct, nov, dec) = (all[0], all[1], all[2], all[3]);
+        engine.Audit.Clear();
+
+        var result = engine.Reopen(sep, all);
+
+        result.Reopened.Should().Equal(nov, oct, sep);
+        all.Should().OnlyContain(p => !p.IsClosed && p.ClosedAt == null);
+        result.RemovedAdvances.Should().HaveCount(3);
+        result.RemovedAdvances.Select(a => a.SourcePeriodId).Should().BeEquivalentTo(new[] { sep.Id, oct.Id, nov.Id });
+        Debts(oct).Should().BeEmpty("Sentyabr qarzi Oktabrdan olib tashlandi");
+        Debts(nov).Should().BeEmpty();
+        Debts(dec).Should().BeEmpty();
+        engine.Audit.Where(a => a.NewValue == "Open").Select(a => a.EntityId).Should().Equal(nov.Id, oct.Id, sep.Id);
+
+        engine.Reopen(sep, all).Reopened.Should().BeEmpty("ochiq oy — hech narsa");
+    }
+
+    [Fact]
+    public void R8_chain_only_includes_later_closed_months()
+    {
+        var (engine, _, all) = FourMonthChain();
+        var result = engine.Reopen(all[2], all); // Noyabr
+
+        result.Reopened.Should().Equal(all[2]);
+        all[0].IsClosed.Should().BeTrue();
+        all[1].IsClosed.Should().BeTrue();
+        Debts(all[1]).Should().ContainSingle("Sentyabr qarzi joyida");
+        Debts(all[3]).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void R6_5_reclosing_in_order_after_a_chain_reopen_leaves_exactly_one_debt_each()
+    {
+        var (engine, employee, all) = FourMonthChain();
+        var (sep, oct, nov, dec) = (all[0], all[1], all[2], all[3]);
+        engine.Reopen(sep, all);
+
+        var error = engine.Invoking(e => e.Close(oct, nov, [employee], all)).Should().Throw<DomainException>().Which;
+        error.Error.Should().Be(DomainError.PreviousPeriodOpen);
+        error.Args.Should().Equal(sep.Key);
+        oct.IsClosed.Should().BeFalse();
+
+        engine.Close(sep, oct, [employee], all);
+        engine.Close(oct, nov, [employee], all);
+        engine.Close(nov, dec, [employee], all);
+
+        foreach (var p in new[] { oct, nov, dec })
+            Debts(p).Should().ContainSingle().Which.Amount.Should().Be(1_200_000);
+        dec.IsClosed.Should().BeFalse();
+    }
+
+    [Fact]
+    public void R6_5_latest_month_closes_when_no_earlier_month_is_open()
+    {
+        var (engine, employee, all) = FourMonthChain();
+        var dec = all[3];
+        engine.Close(dec, null, [employee], all).NextPeriod.Should().NotBeNull("qarz — Yanvar yaratiladi");
+        dec.IsClosed.Should().BeTrue();
     }
 
     [Fact]
@@ -270,7 +366,7 @@ public class PayrollRulesTests
         var oct = engine.Close(sep, null, [employee]).NextPeriod!;
         engine.Audit.Clear();
 
-        engine.Reopen(sep, oct);
+        engine.Reopen(sep, [sep, oct]);
 
         engine.Audit.Should().Contain(a => a.EntityId == sep.Id && a.NewValue == "Open");
     }

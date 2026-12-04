@@ -44,6 +44,7 @@ public static partial class UzCyrillic
     {
         "OK", "QR", "URL", "ID", "API", "Excel", "Ctrl", "Enter", "Tab", "Esc", "Delete", "F", "N", "F2",
         "Google", "Drive", "localhost", "Oylik", "Wi", "Fi", "LAN", "PDF", "Telegram", "Desktop", "V",
+        "Face", "Windows", // «Face ID terminal» — kirillda «Фаце» emas
     };
 
     /// <summary>Qoidadan tashqari so'zlar (kichik harfda; birinchi harf katta bo'lsa kirillda ham katta).</summary>

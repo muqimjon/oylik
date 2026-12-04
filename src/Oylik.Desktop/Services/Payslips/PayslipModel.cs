@@ -3,7 +3,10 @@ using Oylik.Data;
 
 namespace Oylik.Desktop.Services.Payslips;
 
-/// <summary>5.11: hisob varaqasining bitta kun qatori.</summary>
+/// <summary>
+/// 5.11: hisob varaqasining bitta kun qatori (ikkala rejimda). <paramref name="Entries"/> — kirish-chiqishlar soni (ochiq In ham),
+/// <paramref name="OutsideMinutes"/> — ketma-ket tugallangan juftliklar orasidagi vaqt (<see cref="AttendanceDay.OutsideMinutes"/>).
+/// </summary>
 public sealed record PayslipDay(
     DateOnly Date,
     string? Plan,
@@ -16,7 +19,9 @@ public sealed record PayslipDay(
     long Pay,
     string? Note,
     bool IsCorrected,
-    ExcusedKind? Excused);
+    ExcusedKind? Excused,
+    int Entries = 0,
+    int OutsideMinutes = 0);
 
 public sealed record PayslipAdvance(DateOnly Date, long Amount, AdvanceKind Kind, string? Note);
 
@@ -55,6 +60,12 @@ public sealed record PayslipModel
     public long OvertimePay { get; init; }
 
     public required IReadOnlyList<PayslipDay> Days { get; init; }
+
+    /// <summary>Kunbay: kunlik summalar yig'indisi (davomat bo'yicha).</summary>
+    public long DailyPaySum => Days.Sum(d => d.Pay);
+
+    /// <summary>Kunbay: davomat bo'yicha Σ rasmiy Jamidan (R2: DaysWorked × DailyRate) farq qiladi — izoh chiqadi.</summary>
+    public bool DailyPayMismatch => Mode == PayMode.Daily && Days.Count > 0 && DailyPaySum != Total;
     public required IReadOnlyList<PayslipAdvance> Advances { get; init; }
     public required long Total { get; init; }
     public required long AdvanceTotal { get; init; }
@@ -128,8 +139,10 @@ public static class PayslipBuilder
                 if (attendance?.Day(d) is not { } day || day.Pairs.Count == 0)
                     continue;
                 var (corrected, note) = Corrections(d);
+                // Kunlik summa: kamida bitta tugallangan juftlik (A8 AttendedDays) — kunbay stavka; ochiq In / yetim Out — 0
+                var pay = day.HasComplete ? line.DailyRate : 0;
                 days.Add(new PayslipDay(d, null, day.Pairs[0].In.OccurredAt, day.Pairs.LastOrDefault(p => p.Out is not null)?.Out?.OccurredAt,
-                    day.Minutes, 0, 0, 0, 0, note, corrected, null));
+                    day.Minutes, 0, 0, 0, pay, note, corrected, null, day.Entries, day.OutsideMinutes));
             }
             return model;
         }
@@ -147,8 +160,9 @@ public static class PayslipBuilder
                 note = string.IsNullOrEmpty(note) ? x.Note : $"{x.Note}; {note}";
             var plan = d.Shift is { } w ? $"{Local(w.Start):HH:mm}–{Local(w.End):HH:mm}" : null;
             var pay = pays[index++];
+            var att = attendance?.Day(d.Date); // A5 ish kuni: kirish-chiqish soni va tashqarida
             days.Add(new PayslipDay(d.Date, plan, d.FirstIn, d.LastOut, d.WorkedMinutes, d.LateMinutes, d.EarlyLeaveMinutes, d.OvertimeMinutes,
-                pay, note, corrected, d.Excused?.Kind));
+                pay, note, corrected, d.Excused?.Kind, att?.Entries ?? 0, att?.OutsideMinutes ?? 0));
         }
         return model with
         {

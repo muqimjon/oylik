@@ -27,13 +27,20 @@ public enum CallerKind
 {
     Desktop = 1,
     Device = 2,
+    /// <summary>Bosqich 5: agent kaliti (X-Api-Key, <see cref="ClientKind.Agent"/>) — faqat aniq ruxsat etilgan endpointlar.</summary>
+    Agent = 4,
+    /// <summary>Desktop va telefon (agent EMAS — agentga kerak bo'lsa aniq qo'shiladi).</summary>
     Any = Desktop | Device,
 }
 
-/// <summary>Autentifikatsiya qilingan chaqiruvchi: desktop (X-Api-Key) yoki telefon (Bearer deviceToken).</summary>
-public sealed record Caller(Guid InstallationId, Guid? DeviceId)
+/// <summary>
+/// Autentifikatsiya qilingan chaqiruvchi: desktop/agent (X-Api-Key, <paramref name="Kind"/>) yoki telefon (Bearer deviceToken).
+/// </summary>
+/// <param name="ApiKeyId">X-Api-Key yozuvining Id'si; agent uchun — uning AgentId'si (ko'p-zavod).</param>
+public sealed record Caller(Guid InstallationId, Guid? DeviceId, ClientKind? Kind = null, Guid? ApiKeyId = null)
 {
     public bool IsDevice => DeviceId is not null;
+    public bool IsAgent => Kind == ClientKind.Agent;
 
     public static Caller Get(HttpContext ctx) => (Caller)ctx.Items[typeof(Caller)]!;
 }
@@ -48,13 +55,20 @@ public sealed class AuthFilter(CallerKind allowed) : IEndpointFilter
         var clock = http.RequestServices.GetRequiredService<TimeProvider>();
 
         Caller? caller = null;
-        if (allowed.HasFlag(CallerKind.Desktop) && http.Request.Headers[Api.ApiKeyHeader].ToString() is { Length: > 0 } key)
+        if ((allowed & (CallerKind.Desktop | CallerKind.Agent)) != 0
+            && http.Request.Headers[Api.ApiKeyHeader].ToString() is { Length: > 0 } key)
         {
             var hash = Secrets.Hash(key);
             // Bosqich 3: kalitlar alohida jadvalda (o'rnatmaga 1:ko'p — har mashina o'z kaliti).
             var apiKey = await db.ApiKeys.AsNoTracking().FirstOrDefaultAsync(k => k.KeyHash == hash);
             if (apiKey is not null)
-                caller = new Caller(apiKey.InstallationId, null);
+            {
+                // Bosqich 5: kalit to'g'ri, lekin turi bu endpointga ruxsat etilmagan — 403 (401 emas: kalitni o'zgartirish yordam bermaydi)
+                var kind = apiKey.Kind == ClientKind.Agent ? CallerKind.Agent : CallerKind.Desktop;
+                if (!allowed.HasFlag(kind))
+                    return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Bu kalit turiga ruxsat yo'q.");
+                caller = new Caller(apiKey.InstallationId, null, apiKey.Kind, apiKey.Id);
+            }
         }
         else if (allowed.HasFlag(CallerKind.Device)
                  && http.Request.Headers.Authorization.ToString() is { } auth

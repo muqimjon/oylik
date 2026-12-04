@@ -83,8 +83,9 @@ public static class Strings
     public const string SyncBusy = "Sinxronlanmoqda…";
     public const string SyncNever = "hali yo'q";
     public const string SyncConnected = "ulangan";
-    public const string ServerLocal = "lokal";
-    public const string ServerInternet = "internet orqali";
+    public const string ServerLocal = "LAN";
+    public const string ServerInternet = "Internet";
+    public const string ServerConnecting = "ulanmoqda…";
     public const string ServerNotConnected = "ulanmagan";
     public const string SyncError = "Xato";
     public const string SyncNextTry = "Keyingi urinish";

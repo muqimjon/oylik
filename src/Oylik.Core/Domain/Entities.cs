@@ -203,6 +203,10 @@ public sealed class AppSettings
     public string? LocalServerUrl { get; set; }
     public string? ApiKey { get; set; }
 
+    /// <summary>6.1: ulangan serverning kimligi (health <c>serverId</c>) — birinchi muvaffaqiyatli ulanishda eslab qolinadi.
+    /// Boshqa ID qaytargan manzil o'lik (kalit yuborilmaydi). null — hali bilinmaydi.</summary>
+    public Guid? ServerId { get; set; }
+
     /// <summary>2-bosqich: serverdan tortilgan oxirgi voqea Seq'i (kursor).</summary>
     public long LastEventSeq { get; set; }
     public DateTimeOffset? LastSyncAt { get; set; }
@@ -235,29 +239,6 @@ public sealed class AppSettings
     public const int DefaultPollingSeconds = 30;
     public const int MinPollingSeconds = 5;
     public const int MaxPollingSeconds = 3600;
-
-    // ---------- Yuz terminali (Hikvision DS-K1Txxx, 2.3) ----------
-
-    /// <summary>Terminal manzili, masalan http://192.168.1.2. null — terminal ishlatilmaydi (telefon ilovasi davomat manbai).</summary>
-    public string? TerminalUrl { get; set; }
-
-    /// <summary>Terminal admin paroli (DPAPI bilan shifrlangan, ApiKey kabi). Login doim "admin".</summary>
-    public string? TerminalPassword { get; set; }
-
-    /// <summary>Terminaldan davomat o'qish yoqilganmi.</summary>
-    public bool TerminalEnabled { get; set; }
-
-    /// <summary>Terminal seriya raqami — IP (DHCP) o'zgarsa, tarmoqdan shu seriya bo'yicha qurilmani topib, manzilni avtomat yangilash uchun.</summary>
-    public string? TerminalSerial { get; set; }
-
-    /// <summary>Terminaldan o'qilgan oxirgi voqea SerialNo'si (kursor — idempotent o'qish).</summary>
-    public long TerminalLastSerial { get; set; }
-
-    /// <summary>
-    /// true — xodim terminal ekranida «Kelish»/«Ketish»ni o'zi tanlaydi (manual rejim); false (default) — server o'zi
-    /// hal qiladi: kunning 1-tanishi Kelish, keyingisi Ketish (toggle).
-    /// </summary>
-    public bool TerminalRequireConfirm { get; set; }
 
     /// <summary>H5: kechikishga ruxsat, daqiqa (0–180).</summary>
     public int LateGraceMinutes { get; set; } = 5;

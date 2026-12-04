@@ -9,8 +9,9 @@ using Serilog;
 
 namespace Oylik.Agent;
 
-// Oylik.Agent — fon jarayoni (Bosqich 2): terminal davomati → lokal baza → server.
-// Ishga tushirish: Oylik.Agent.exe [--home <papka>] [--no-tray]   (papka berilmasa: OYLIK_HOME, bo'lmasa %LOCALAPPDATA%\Oylik)
+// Oylik.Agent — fon jarayoni (Bosqich 5 zanjir): Server ↔ Agent ↔ Terminal. O'z bazasi <home>\agent.db; desktop bazasiga tegilmaydi.
+// Ishga tushirish: Oylik.Agent.exe [--home <papka>] [--no-tray] [--snapshot <papka>]   (papka berilmasa: OYLIK_HOME, bo'lmasa %LOCALAPPDATA%\Oylik)
+// --snapshot: Sozlamalar oynasini 3 tilda PNG ga chizadi va chiqadi (UI tekshiruvi; OYLIK_HOME/--home bilan ishlating).
 // Ikki rejim (docs/agent.md):
 //  - Windows service (session 0, UI yo'q) — headless, holat faqat logda va desktopdagi «fon xizmati orqali» yozuvida.
 //  - Startup / foydalanuvchi sessiyasi — xuddi shu worker + tizim tray ikonasi (Avalonia, asosiy oynasiz).
@@ -38,20 +39,22 @@ internal static class Program
             }
 
             var tray = AgentArgs.WantsTray(args) && Environment.UserInteractive && !WindowsServiceHelpers.IsWindowsService();
-            Log.Information("Oylik.Agent ishga tushdi: {Db} ({Lock}), rejim: {Mode}", paths.Database, agentLock.Name, tray ? "tray" : "headless");
+            Log.Information("Oylik.Agent ishga tushdi: {Db} ({Lock}), rejim: {Mode}", AgentStore.PathOf(paths), agentLock.Name, tray ? "tray" : "headless");
 
             var feed = new AgentStatusFeed();
+            using var store = new AgentStore(paths); // Bosqich 5: agentning o'z bazasi (agent.db) — worker va tray oynasi bitta nusxa
             var builder = Host.CreateApplicationBuilder(args);
             builder.Services.AddWindowsService(o => o.ServiceName = AgentArgs.ServiceName);
             builder.Logging.ClearProviders();
             builder.Logging.AddSerilog(Log.Logger);
             builder.Services.AddSingleton(paths);
             builder.Services.AddSingleton(feed);
+            builder.Services.AddSingleton(store);
             builder.Services.AddHostedService<AgentWorker>();
             using var host = builder.Build();
 
             if (tray)
-                RunWithTray(host, paths, feed, args);
+                RunWithTray(host, paths, store, feed, args);
             else
                 host.Run();
 
@@ -70,12 +73,12 @@ internal static class Program
     }
 
     /// <summary>Worker fon oqimlarida ishlaydi; asosiy (STA) oqimda — Avalonia tray. «Chiqish» yoki host to'xtashi ikkalasini yopadi.</summary>
-    private static void RunWithTray(IHost host, AppPaths paths, AgentStatusFeed feed, string[] args)
+    private static void RunWithTray(IHost host, AppPaths paths, AgentStore store, AgentStatusFeed feed, string[] args)
     {
         host.Start();
         try
         {
-            AppBuilder.Configure(() => new TrayApp(paths, feed, host.Services.GetRequiredService<IHostApplicationLifetime>()))
+            AppBuilder.Configure(() => new TrayApp(paths, store, feed, host.Services.GetRequiredService<IHostApplicationLifetime>()))
                 .UsePlatformDetect()
                 .LogToTrace()
                 .StartWithClassicDesktopLifetime(args, Avalonia.Controls.ShutdownMode.OnExplicitShutdown);

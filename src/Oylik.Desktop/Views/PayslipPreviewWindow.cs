@@ -23,6 +23,10 @@ public sealed class PayslipPreviewWindow : DialogWindow
     private readonly Button[] _actions;
     private byte[]? _pdf;
 
+    /// <summary>Hujjat tarkibi (testlar uchun): xodim varaqalari va vedomost.</summary>
+    public IReadOnlyList<PayslipModel> Slips => _slips;
+    public PayrollSheetModel? Sheet => _sheet;
+
     public PayslipPreviewWindow(string title, IReadOnlyList<PayslipModel> slips, PayrollSheetModel? sheet, MonthKey month, string fileName)
     {
         _slips = slips;

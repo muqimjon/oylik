@@ -77,16 +77,108 @@ public sealed class SyncPacerTests
     [Fact]
     public async Task Wait_wakes_up_early_on_nudge()
     {
-        var pacer = new SyncPacer(); // haqiqiy soat — kutish haqiqiy
+        // Soxta taymerli soat — real vaqt yo'q: kutish faqat Advance() bilan o'tadi
+        var clock = new TimerClock(new DateTimeOffset(2026, 10, 13, 9, 0, 0, TimeSpan.Zero));
+        var pacer = new SyncPacer(clock);
         pacer.Synced(Settings(), RealtimeState.Connected); // 5 daqiqa keyin
-        var started = DateTime.UtcNow;
+        var start = clock.GetUtcNow();
         var wait = pacer.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
-        await Task.Delay(50);
+        await clock.TimerDueAt(start + TimeSpan.FromSeconds(30)); // max (30 s) bilan kutmoqda
         wait.IsCompleted.Should().BeFalse();
+
         pacer.Nudge();
-        await wait.WaitAsync(TimeSpan.FromSeconds(10));
-        (DateTime.UtcNow - started).Should().BeLessThan(TimeSpan.FromSeconds(5), "turtki — debounce (1 s) dan keyin uyg'onadi");
+        await clock.TimerDueAt(start + SyncPacer.NudgeDebounce); // turtki uyg'otdi — endi debounce (1 s) gacha
+        wait.IsCompleted.Should().BeFalse("debounce o'tmagan");
+
+        clock.Advance(SyncPacer.NudgeDebounce);
+        await wait.WaitAsync(TimeSpan.FromSeconds(30));
         pacer.IsDue.Should().BeTrue();
+    }
+
+    /// <summary>Taymerli soxta soat: <see cref="Advance"/> muddati kelgan taymerlarni chaqiradi; <see cref="TimerDueAt"/> — aniq signal.</summary>
+    private sealed class TimerClock(DateTimeOffset now) : TimeProvider
+    {
+        private readonly object _lock = new();
+        private readonly List<Timer> _timers = [];
+        private DateTimeOffset _now = now;
+        private TaskCompletionSource _created = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override DateTimeOffset GetUtcNow() { lock (_lock) return _now; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            TaskCompletionSource created;
+            var timer = new Timer(this, callback, state);
+            lock (_lock)
+            {
+                timer.Due = dueTime == Timeout.InfiniteTimeSpan ? DateTimeOffset.MaxValue : _now + dueTime;
+                _timers.Add(timer);
+                created = _created;
+                _created = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+            created.TrySetResult();
+            return timer;
+        }
+
+        /// <summary>Shu vaqtga mo'ljallangan faol taymer paydo bo'lguncha kutadi (30 s — faqat xato holatida).</summary>
+        public async Task TimerDueAt(DateTimeOffset due)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (true)
+            {
+                Task next;
+                lock (_lock)
+                {
+                    if (_timers.Any(t => !t.Disposed && t.Due == due))
+                        return;
+                    next = _created.Task;
+                }
+                var remaining = deadline - DateTime.UtcNow;
+                remaining.Should().BePositive($"{due:HH:mm:ss} ga taymer kutilgan edi");
+                await Task.WhenAny(next, Task.Delay(remaining));
+            }
+        }
+
+        public void Advance(TimeSpan by)
+        {
+            List<Timer> due;
+            lock (_lock)
+            {
+                _now += by;
+                due = _timers.Where(t => !t.Disposed && t.Due <= _now).ToList();
+                foreach (var t in due)
+                    t.Due = DateTimeOffset.MaxValue; // bir martalik (Task.Delay)
+            }
+            foreach (var t in due)
+                t.Fire();
+        }
+
+        private sealed class Timer(TimerClock owner, TimerCallback callback, object? state) : ITimer
+        {
+            public DateTimeOffset Due { get; set; }
+            public bool Disposed { get; private set; }
+
+            public void Fire() => callback(state);
+
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                lock (owner._lock)
+                    Due = dueTime == Timeout.InfiniteTimeSpan ? DateTimeOffset.MaxValue : owner._now + dueTime;
+                return true;
+            }
+
+            public void Dispose()
+            {
+                lock (owner._lock)
+                    Disposed = true;
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
     }
 
     [Fact]

@@ -39,8 +39,9 @@ public sealed partial class AdvancesViewModel : DialogViewModel
         _period = period;
         _line = line;
         Title = Strings.AdvancesTitle(employee.FullName, Strings.Month(period.Key));
-        var today = DateTime.Today;
-        NewDate = today.Year == period.Year && today.Month == period.Month ? today : period.Key.FirstDay.ToDateTime(TimeOnly.MinValue);
+        // Standart sana — dastur soati bo'yicha bugun (davr shu oy bo'lsa), aks holda oyning 1-kuni
+        var today = main.Service.Today;
+        NewDate = (today.Year == period.Year && today.Month == period.Month ? today : period.Key.FirstDay).ToDateTime(TimeOnly.MinValue);
         Reload();
     }
 
@@ -81,7 +82,7 @@ public sealed partial class AdvancesViewModel : DialogViewModel
             Error = Strings.InvalidNumber;
             return;
         }
-        var date = DateOnly.FromDateTime(NewDate ?? DateTime.Today);
+        var date = NewDate is { } picked ? DateOnly.FromDateTime(picked) : _main.Service.Today;
         var note = NewNote;
         if (await _main.RunAsync(() => _main.Service.AddAdvanceAsync(_period, _line, date, amount, note)))
         {

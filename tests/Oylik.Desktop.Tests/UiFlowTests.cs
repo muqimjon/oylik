@@ -38,7 +38,7 @@ internal sealed class UiDialogs : IDialogs
             dialog.Close();
     }
 
-    public Task<bool> ConfirmAsync(string message, string? yes = null, string? no = null) { Confirmed.Add(message); return Task.FromResult(true); }
+    public Task<bool> ConfirmAsync(string message, string? yes = null, string? no = null, bool defaultNo = false) { Confirmed.Add(message); return Task.FromResult(true); }
     public Task MessageAsync(string title, string message) => Task.CompletedTask;
     public Task<int> ChooseAsync(string title, string message, params string[] options) => Task.FromResult(0);
     public Task<string?> PickOpenExcelAsync() => Task.FromResult<string?>(null);

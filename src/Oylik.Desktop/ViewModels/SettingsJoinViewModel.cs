@@ -30,7 +30,7 @@ public sealed partial class SettingsViewModel
         var connection = Main.Sync.Connection;
         if (connection is null)
         {
-            ServerMessage = Strings.ServerNotConfigured;
+            ServerMessage = Main.Sync.NotConfiguredText;
             return;
         }
         try
@@ -85,9 +85,16 @@ public sealed partial class SettingsViewModel
         IsJoining = true;
         try
         {
-            var res = await new ServerConnection(local, global, null).RunAsync(c => c.JoinAsync(installationId, code, name));
+            // 6.1: manzillar kimligi (ikki xil server — saqlanmaydi; eslab qolingandan boshqa — tasdiq, standart «Yo'q»)
+            if (await VerifyServerAsync(local, global) is not { } verified)
+                return;
+            local = verified.Local;
+            Oylik.Contracts.JoinInstallationResponse res;
+            using (var join = new ServerConnection(local, global, null, http: TestHttp,
+                       options: new ServerConnectionOptions { KnownServerId = verified.ServerId }))
+                res = await join.RunAsync(c => c.JoinAsync(installationId, code, name));
             if (!await Main.RunAsync(() => Main.Service.SaveJoinedInstallationAsync(local, global, res.InstallationId,
-                    SecretProtector.Protect(res.ApiKey), res.TabelBase), Access.Settings))
+                    SecretProtector.Protect(res.ApiKey), res.TabelBase, verified.ServerId), Access.Settings))
                 return;
             JoinCode = "";
             JoinInstallationId = "";
@@ -108,6 +115,10 @@ public sealed partial class SettingsViewModel
                 HttpStatusCode.TooManyRequests => Strings.JoinTooManyAttempts,
                 _ => Strings.ServerUnreachable(ex.Message),
             };
+        }
+        catch (ServerIdentityException ex)
+        {
+            ServerMessage = Strings.ServerAddressForeign(ex.Url);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
         {

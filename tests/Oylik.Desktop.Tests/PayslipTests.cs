@@ -23,7 +23,7 @@ internal sealed class FakeDialogs : IDialogs
     public int Choice { get; set; } = 1;
     public List<string> Asked { get; } = [];
 
-    public Task<bool> ConfirmAsync(string message, string? yes = null, string? no = null) { Asked.Add(message); return Task.FromResult(true); }
+    public Task<bool> ConfirmAsync(string message, string? yes = null, string? no = null, bool defaultNo = false) { Asked.Add(message); return Task.FromResult(true); }
     public Task MessageAsync(string title, string message) => Task.CompletedTask;
     public Task<int> ChooseAsync(string title, string message, params string[] options) { Asked.Add(message); return Task.FromResult(Choice); }
     public Task<string?> PickOpenExcelAsync() => Task.FromResult<string?>(null);
@@ -108,6 +108,111 @@ public sealed class PayslipTests : IAsyncLifetime
         first.WorkedMinutes.Should().Be(1440 - 20);
         m.Days.Count(d => d.Plan is not null).Should().Be(16);
         m.Days.Sum(d => d.Pay).Should().Be(m.BasePay, "kunlik Summa Σ = Jami (largest remainder)");
+    }
+
+    /// <summary>5.11: ikkala rejimda kun qatori — keldi–ketdi, kirish-chiqish soni, tashqarida, ishlagan; sahifaga sig'adi (3 til).</summary>
+    [Theory]
+    [InlineData(UiLanguage.UzLatn)]
+    [InlineData(UiLanguage.UzCyrl)]
+    [InlineData(UiLanguage.Ru)]
+    public async Task Payslip_days_show_entries_and_outside_time_in_both_modes(UiLanguage language)
+    {
+        // Kunbay: 12-oktabr — uch marta kirib-chiqqan (tushlik va qisqa tanaffus)
+        foreach (var (hour, minute, type) in new[]
+                 {
+                     (8, 0, AttendanceEventType.In), (12, 0, AttendanceEventType.Out), (13, 0, AttendanceEventType.In),
+                     (15, 0, AttendanceEventType.Out), (15, 30, AttendanceEventType.In), (18, 0, AttendanceEventType.Out),
+                 })
+            await _service.AddManualEventAsync(_office, type, At(12, hour, minute), "qo'lda");
+
+        var daily = _main.Payroll.BuildPayslip(_oct, _oct.FindLine(_office.Id)!);
+        var day = daily.Days.Single(d => d.Date == new DateOnly(2026, 10, 12));
+        day.Entries.Should().Be(3);
+        day.OutsideMinutes.Should().Be(90);
+        day.WorkedMinutes.Should().Be(240 + 120 + 150);
+        day.In!.Value.ToOffset(Uz).Hour.Should().Be(8);
+        day.Out!.Value.ToOffset(Uz).Hour.Should().Be(18);
+        day.OvertimeMinutes.Should().Be(0, "Kunbay — qo'shimcha yo'q (PDF'da «—»)");
+
+        var schedule = _main.Payroll.BuildPayslip(_oct, _oct.FindLine(_guard.Id)!);
+        var first = schedule.Days.Single(d => d.Date == new DateOnly(2026, 10, 1));
+        first.Entries.Should().Be(1);
+        first.OutsideMinutes.Should().Be(0);
+        schedule.Days.Where(d => d.Date != new DateOnly(2026, 10, 1)).Should().OnlyContain(d => d.Entries == 0);
+
+        Strings.SetLanguage(language);
+        PayslipPdf.Images([daily, schedule], null, 30).Should().HaveCount(2, "har hisob varaqasi bitta sahifaga sig'adi");
+    }
+
+    /// <summary>
+    /// 5.11 Kunbay: kunlik summa — kamida bitta tugallangan juftlik bo'lsa DailyRate (A8), Out unutilgan kun — 0; Σ rasmiy Jamidan
+    /// (R2) farq qilsa izoh chiqadi, teng bo'lsa chiqmaydi; sahifaga sig'adi (3 til).
+    /// </summary>
+    [Theory]
+    [InlineData(UiLanguage.UzLatn)]
+    [InlineData(UiLanguage.UzCyrl)]
+    [InlineData(UiLanguage.Ru)]
+    public async Task Daily_payslip_has_per_day_pay_and_flags_a_mismatch_with_the_official_total(UiLanguage language)
+    {
+        foreach (var (hour, minute, type) in new[]
+                 {
+                     (8, 0, AttendanceEventType.In), (12, 0, AttendanceEventType.Out), (13, 0, AttendanceEventType.In),
+                     (15, 0, AttendanceEventType.Out), (15, 30, AttendanceEventType.In), (18, 0, AttendanceEventType.Out),
+                 })
+            await _service.AddManualEventAsync(_office, type, At(12, hour, minute), "qo'lda");
+        await _service.AddManualEventAsync(_office, AttendanceEventType.In, At(9, 8), "qo'lda"); // Out unutilgan
+        var line = _oct.FindLine(_office.Id)!;
+
+        var m = _main.Payroll.BuildPayslip(_oct, line);
+        m.Days.Single(d => d.Date == new DateOnly(2026, 10, 12)).Pay.Should().Be(line.DailyRate, "3 juftlik — bitta kun");
+        m.Days.Single(d => d.Date == new DateOnly(2026, 10, 9)).Pay.Should().Be(0, "ochiq In — 0");
+        m.DailyPaySum.Should().Be(line.DailyRate);
+        m.Total.Should().Be(line.Total, "rasmiy Jami (R2: 10 kun × stavka) o'zgarmaydi");
+        m.DailyPayMismatch.Should().BeTrue("davomat bo'yicha 1 kun, hisobda 10 kun");
+
+        Strings.SetLanguage(language);
+        Strings.PdfDailyMismatch(1, m.DailyPaySum, m.DaysWorked).Replace(' ', ' ').Should().Contain(NumberText.Money(m.DailyPaySum)).And.Contain("10");
+        PayslipPdf.Images([m], null, 30).Should().HaveCount(1, "izoh bilan ham bitta sahifa");
+
+        await _service.SetDaysWorkedAsync(_oct, line, 1);
+        var equal = _main.Payroll.BuildPayslip(_oct, line);
+        equal.DailyPaySum.Should().Be(equal.Total);
+        equal.DailyPayMismatch.Should().BeFalse("farq yo'q — izoh chiqmaydi");
+        _main.Payroll.BuildPayslip(_oct, _oct.FindLine(_guard.Id)!).DailyPayMismatch.Should().BeFalse("jadval rejimida izoh yo'q");
+    }
+
+    [AvaloniaFact]
+    public void Zero_advances_show_plain_zero_not_minus_zero()
+    {
+        var slips = _oct.Lines.Select(l => _main.Payroll.BuildPayslip(_oct, l)).ToList();
+        slips.Should().Contain(m => m.AdvanceTotal == 0, "namunada avanssiz xodim bor");
+        foreach (var m in slips)
+        {
+            var text = PayslipPdf.AdvancesText(m.AdvanceTotal);
+            text.Should().NotStartWith("−0").And.NotStartWith("-0");
+            if (m.AdvanceTotal == 0)
+                text.Should().Be(NumberText.Money(0));
+            else
+                text.Should().Be("−" + NumberText.Money(m.AdvanceTotal), "ayiriladigan summa minus bilan");
+        }
+        PayslipPdf.AdvancesText(0).Should().Be("0");
+        // Izoh formulasi («… − avanslar 0 = …») va vedomost ustuni — sonning o'zida minus yo'q
+        foreach (var m in slips.Where(m => m.AdvanceTotal == 0))
+            Strings.PdfRemainderExplanation(m.Total, 0, m.Remainder).Should().NotContain("−0").And.NotContain("- 0");
+        var sheet = PayslipBuilder.Sheet(_service, _oct, _oct.Lines, null, Strings.PdfSheetMeasure);
+        NumberText.Money(sheet.Rows.First(r => r.Advance == 0).Advance).Should().Be("0");
+    }
+
+    [Fact]
+    public void Pdf_needs_no_default_lato_font_and_embeds_only_noto()
+    {
+        // Bitta Oylik.exe yonida QuestPDF.Fonts.Lato.br bo'lmaydi: QuestPDF qo'shadigan standart «Lato» oilasi yo'qligi xato emas,
+        // matn esa butunlay Noto Sans bilan chiziladi (PDF'ga faqat Noto joylanadi)
+        PayslipPdf.EnsureInitialized();
+        QuestPDF.Settings.ThrowOnMissingFontFamilies.Should().BeFalse();
+        var slips = _oct.Lines.Select(l => _main.Payroll.BuildPayslip(_oct, l)).ToList();
+        var pdf = Encoding.Latin1.GetString(PayslipPdf.Pdf(slips, PayslipBuilder.Sheet(_service, _oct, _oct.Lines, null, Strings.PdfSheetMeasure)));
+        pdf.Should().Contain("NotoSans").And.NotContain("Lato");
     }
 
     [Theory]

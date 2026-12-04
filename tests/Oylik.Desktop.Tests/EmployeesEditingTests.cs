@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -7,6 +8,7 @@ using Avalonia.VisualTree;
 using Microsoft.Data.Sqlite;
 using Oylik.Core.Domain;
 using Oylik.Data;
+using Oylik.Desktop.Resources;
 using Oylik.Desktop.ViewModels;
 using Oylik.Desktop.Views;
 
@@ -151,6 +153,113 @@ public sealed class EmployeesEditingTests : IAsyncLifetime
         _service.Settings.BranchFilter.Should().Be(Branch.DefaultSecondId.ToString(), "filtr eslab qolinadi");
     }
 
+    private static async Task PumpAsync()
+    {
+        for (var i = 0; i < 5; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(20);
+        }
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaFact]
+    public async Task Unchecking_active_removes_the_row_at_once_and_selects_its_neighbour()
+    {
+        Show();
+        var vm = _main.Employees;
+        vm.Rows.Select(r => r.Employee.FullName).Should().Equal("Гайрат", "Жамшид", "Олим ака");
+        var counts = (vm.CountActive, vm.CountInactive);
+        vm.SelectedRow = Row("Жамшид");
+
+        Row("Жамшид").IsActive = false;
+        await PumpAsync();
+
+        vm.Rows.Select(r => r.Employee.FullName).Should().Equal("Гайрат", "Олим ака");
+        vm.SelectedRow!.Employee.FullName.Should().Be("Олим ака", "keyingi qator");
+        vm.CountActive.Should().EndWith("· 2").And.NotBe(counts.CountActive);
+        vm.CountInactive.Should().EndWith("· 1");
+
+        vm.SelectedRow = Row("Олим ака");
+        Row("Олим ака").IsActive = false; // oxirgi qator — oldingisi tanlanadi
+        await PumpAsync();
+        vm.Rows.Select(r => r.Employee.FullName).Should().Equal("Гайрат");
+        vm.SelectedRow!.Employee.FullName.Should().Be("Гайрат");
+        vm.CountInactive.Should().EndWith("· 2");
+    }
+
+    [AvaloniaFact]
+    public async Task Checking_active_in_inactive_filter_removes_the_row_and_in_all_filter_it_stays()
+    {
+        await _service.SetEmployeeActiveAsync(_olim, false);
+        Show();
+        var vm = _main.Employees;
+        vm.Filter = EmployeeFilter.Inactive;
+        vm.Rows.Select(r => r.Employee.FullName).Should().Equal("Олим ака");
+
+        Row("Олим ака").IsActive = true;
+        await PumpAsync();
+        _olim.IsActive.Should().BeTrue();
+        vm.Rows.Should().BeEmpty();
+        vm.CountInactive.Should().EndWith("· 0");
+
+        vm.Filter = EmployeeFilter.All;
+        var row = Row("Олим ака");
+        vm.SelectedRow = row;
+        row.IsActive = false;
+        await PumpAsync();
+        _olim.IsActive.Should().BeFalse();
+        vm.Rows.Should().Contain(row, "«Hammasi»da qator joyida qoladi (qayta qurilmaydi)");
+        vm.SelectedRow.Should().Be(row);
+        vm.CountInactive.Should().EndWith("· 1");
+    }
+
+    private void ClickHeader(string text)
+    {
+        Dispatcher.UIThread.RunJobs();
+        var header = _grid.GetVisualDescendants().OfType<DataGridColumnHeader>().First(h => Equals(h.Content, text));
+        var p = header.TranslatePoint(new Avalonia.Point(header.Bounds.Width / 2, header.Bounds.Height / 2), _window)!.Value;
+        _window.MouseMove(p);
+        _window.MouseDown(p, MouseButton.Left);
+        _window.MouseUp(p, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private IEnumerable<string> Names => _main.Employees.Rows.Select(r => r.Employee.FullName);
+
+    [AvaloniaFact]
+    public void Clicking_tabel_and_name_headers_sorts_and_the_order_survives_load()
+    {
+        Show();
+        var vm = _main.Employees;
+        Names.Should().Equal("Гайрат", "Жамшид", "Олим ака"); // standart — ism bo'yicha
+        var byTabel = vm.Rows.OrderBy(r => r.TabelNo).Select(r => r.Employee.FullName).ToList();
+
+        ClickHeader(vm.TabelHeader);
+        vm.Sort.Should().Be(EmployeeSort.Tabel);
+        Names.Should().Equal(byTabel);
+        vm.TabelHeader.Should().EndWith("▲");
+
+        ClickHeader(vm.TabelHeader);
+        Names.Should().Equal(Enumerable.Reverse(byTabel));
+        vm.TabelHeader.Should().EndWith("▼");
+
+        vm.Load(); // filtr / qidiruv / saqlashdan keyingi qayta qurish
+        Names.Should().Equal(Enumerable.Reverse(byTabel), "tartib saqlanadi");
+        vm.SearchText = "а";
+        vm.Rows.Select(r => r.TabelNo).Should().BeInDescendingOrder("qidiruvdan keyin ham");
+
+        vm.SearchText = "";
+        ClickHeader(vm.NameHeader);
+        Names.Should().Equal("Гайрат", "Жамшид", "Олим ака");
+        vm.TabelHeader.Should().NotContain("▲").And.NotContain("▼");
+        ClickHeader(vm.NameHeader);
+        Names.Should().Equal("Олим ака", "Жамшид", "Гайрат");
+
+        ClickHeader(Strings.Note); // boshqa ustunlar tartiblanmaydi
+        Names.Should().Equal("Олим ака", "Жамшид", "Гайрат");
+    }
+
     [AvaloniaFact]
     public void New_employee_gets_filter_branch_and_name_cell_opens_for_editing()
     {
@@ -164,5 +273,52 @@ public sealed class EmployeesEditingTests : IAsyncLifetime
         var box = EditingBox();
         box.Text.Should().Be("Yangi xodim");
         box.SelectedText.Should().Be("Yangi xodim");
+    }
+
+    private EmployeeRowViewModel EditingRow => _main.Employees.Rows.Single(r => r.IsEditing);
+
+    /// <summary>Ctrl+N ketma-ket: kechiktirilgan tahrir so'rovlari eskiradi (Rows har safar qayta quriladi) — istisno yo'q, oxirgisi ochiladi.</summary>
+    [AvaloniaFact]
+    public async Task Several_new_employees_in_a_row_open_only_the_last_one_without_exceptions()
+    {
+        Show();
+        for (var i = 0; i < 4; i++)
+            await _main.Employees.NewEmployeeCommand.ExecuteAsync(null);
+
+        var act = () => Dispatcher.UIThread.RunJobs();
+        act.Should().NotThrow();
+
+        var created = _service.Employees.Where(e => e.FullName == "Yangi xodim").OrderBy(e => e.TabelNo).ToList();
+        created.Should().HaveCount(4);
+        EditingRow.Employee.Should().Be(created[^1]);
+        EditingBox().Text.Should().Be("Yangi xodim");
+    }
+
+    /// <summary>Yangi xodim → tahrir post'i ishlashidan oldin Rows qayta qurildi (filtr / Load) → istisno yo'q, yangi qator ochiladi.</summary>
+    [AvaloniaFact]
+    public async Task Name_edit_survives_a_rebuild_before_the_deferred_post_runs()
+    {
+        Show();
+        await _main.Employees.NewEmployeeCommand.ExecuteAsync(null);
+        _main.Employees.Load(); // eski qator obyekti endi Rows'da yo'q
+
+        var act = () => Dispatcher.UIThread.RunJobs();
+        act.Should().NotThrow();
+
+        EditingRow.Employee.FullName.Should().Be("Yangi xodim");
+        EditingBox().Text.Should().Be("Yangi xodim");
+    }
+
+    /// <summary>Tahrir post'i ishlashidan oldin qator ro'yxatdan chiqib ketdi (qidiruv) — jim o'tadi.</summary>
+    [AvaloniaFact]
+    public async Task Name_edit_is_skipped_when_the_new_row_is_filtered_out_before_the_post_runs()
+    {
+        Show();
+        await _main.Employees.NewEmployeeCommand.ExecuteAsync(null);
+        _main.Employees.SearchText = "Олим"; // Load: yangi xodim ko'rinmaydi
+
+        var act = () => Dispatcher.UIThread.RunJobs();
+        act.Should().NotThrow();
+        _main.Employees.Rows.Should().NotContain(r => r.IsEditing);
     }
 }

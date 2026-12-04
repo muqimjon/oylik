@@ -18,8 +18,9 @@ public sealed class PairingService(LocalStore store, IOylikApi api, ITokenStore 
         {
             var p = JsonSerializer.Deserialize<PairingQrPayload>(text, Api.Json);
             if (p is null || p.InstallationId == Guid.Empty || NormalizeServer(p.Server) is null || !IsValidCode(p.Code)) return null;
-            // Eski QR'da "localServer" yo'q; noto'g'ri bo'lsa — e'tiborsiz, faqat asosiy manzil ishlatiladi.
-            return NormalizeServer(p.LocalServer) is null ? p with { LocalServer = null } : p;
+            // Eski QR'da "localServer" yo'q; noto'g'ri yoki localhost bo'lsa — e'tiborsiz, faqat asosiy manzil ishlatiladi.
+            var local = NormalizeServer(p.LocalServer);
+            return local is null || ServerRoutes.IsLoopback(local) ? p with { LocalServer = null } : p;
         }
         catch (JsonException)
         {
@@ -60,7 +61,8 @@ public sealed class PairingService(LocalStore store, IOylikApi api, ITokenStore 
         {
             local = NormalizeServer(localServerInput);
             if (local is null) return Strings.ErrBadLocalServer;
-            if (SameServer(local, server)) local = null; // bir xil manzil — ikki marta urinilmaydi
+            // bir xil manzil — ikki marta urinilmaydi; localhost — telefonning o'zi, kompyuter emas (faqat global)
+            if (SameServer(local, server) || ServerRoutes.IsLoopback(local)) local = null;
         }
         if (installationId == Guid.Empty) installationId = null;
         code = code?.Trim();
@@ -197,7 +199,7 @@ public sealed class PairingService(LocalStore store, IOylikApi api, ITokenStore 
         {
             local = NormalizeServer(localServerInput);
             if (local is null) return Strings.ErrBadLocalServer;
-            if (SameServer(local, server)) local = null;
+            if (SameServer(local, server) || ServerRoutes.IsLoopback(local)) local = null;
         }
 
         var s = await store.GetSettingsAsync();

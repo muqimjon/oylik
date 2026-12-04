@@ -22,15 +22,16 @@ namespace Oylik.Agent;
 /// Ikona rangi — holat (yashil/sariq/qizil/kulrang nuqta), tooltip — qisqa holat, o'ng tugma — menyu,
 /// bosilganda — kichik holat oynasi. Ma'lumot worker'dan <see cref="AgentStatusFeed"/> orqali keladi.
 /// </summary>
-public sealed class TrayApp(AppPaths paths, AgentStatusFeed feed, IHostApplicationLifetime host) : Application
+public sealed class TrayApp(AppPaths paths, AgentStore store, AgentStatusFeed feed, IHostApplicationLifetime host) : Application
 {
     /// <summary>Windows tray tooltip chegarasi (NOTIFYICONDATA.szTip = 128 belgi).</summary>
     private const int TooltipMax = 127;
 
     private readonly Dictionary<AgentHealth, WindowIcon> _icons = [];
     private TrayIcon? _tray;
-    private NativeMenuItem? _terminalItem, _eventsItem, _serverItem, _statusItem, _logsItem, _exitItem;
+    private NativeMenuItem? _terminalItem, _eventsItem, _serverItem, _statusItem, _settingsItem, _logsItem, _exitItem;
     private StatusWindow? _window;
+    private SettingsWindow? _settings;
     private IClassicDesktopStyleApplicationLifetime? _lifetime;
 
     public override void Initialize()
@@ -47,6 +48,12 @@ public sealed class TrayApp(AppPaths paths, AgentStatusFeed feed, IHostApplicati
             lifetime.Exit += (_, _) => _tray?.Dispose(); // ikona tray'da "arvoh" bo'lib qolmasin
             // Host o'zi to'xtasa (service stop / yiqilish) — tray ham yopiladi.
             host.ApplicationStopping.Register(() => Dispatcher.UIThread.Post(() => lifetime.Shutdown()));
+            if (AgentArgs.SnapshotOf(lifetime.Args ?? []) is { } folder)
+            {
+                _ = SnapshotAsync(folder); // UI'ni ko'rish: Sozlamalar oynasi 3 tilda PNG → chiqish
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
         }
 
         _terminalItem = new NativeMenuItem { IsEnabled = false };
@@ -54,6 +61,8 @@ public sealed class TrayApp(AppPaths paths, AgentStatusFeed feed, IHostApplicati
         _serverItem = new NativeMenuItem { IsEnabled = false };
         _statusItem = new NativeMenuItem();
         _statusItem.Click += (_, _) => ShowStatus();
+        _settingsItem = new NativeMenuItem();
+        _settingsItem.Click += (_, _) => ShowSettings();
         _logsItem = new NativeMenuItem();
         _logsItem.Click += (_, _) => OpenLogs();
         _exitItem = new NativeMenuItem();
@@ -63,7 +72,7 @@ public sealed class TrayApp(AppPaths paths, AgentStatusFeed feed, IHostApplicati
         foreach (var item in new NativeMenuItemBase[]
                  {
                      _terminalItem, _eventsItem, _serverItem, new NativeMenuItemSeparator(),
-                     _statusItem, _logsItem, new NativeMenuItemSeparator(), _exitItem,
+                     _statusItem, _settingsItem, _logsItem, new NativeMenuItemSeparator(), _exitItem,
                  })
             menu.Add(item);
 
@@ -91,6 +100,7 @@ public sealed class TrayApp(AppPaths paths, AgentStatusFeed feed, IHostApplicati
         _serverItem!.Header = lines.ElementAtOrDefault(2) ?? "";
         _serverItem.IsVisible = lines.Count > 2;
         _statusItem!.Header = Strings.AgentMenuStatus;
+        _settingsItem!.Header = Strings.AgentMenuSettings;
         _logsItem!.Header = Strings.AgentMenuLogs;
         _exitItem!.Header = Strings.AgentMenuExit;
         _window?.Show(status);
@@ -116,6 +126,58 @@ public sealed class TrayApp(AppPaths paths, AgentStatusFeed feed, IHostApplicati
         _window.Activate();
     }
 
+    /// <summary>Reja #2: «Sozlamalar…» — JOIN + terminal (bitta nusxa). Saqlangach worker darhol tick qiladi.</summary>
+    private void ShowSettings()
+    {
+        if (_settings is { IsVisible: true })
+        {
+            _settings.Activate();
+            return;
+        }
+        _settings = new SettingsWindow(store, saved: feed.RequestRefresh);
+        _settings.Closed += (_, _) =>
+        {
+            _settings = null;
+            feed.RequestRefresh(); // oyna yopilgach agent yangi sozlama bilan ishlasin
+        };
+        _settings.Show();
+        _settings.Activate();
+    }
+
+    /// <summary><c>--snapshot &lt;papka&gt;</c>: Sozlamalar oynasini har tilda PNG ga chizadi va agentni yopadi (desktopdagi kabi, UI tekshiruvi uchun).</summary>
+    private async Task SnapshotAsync(string folder)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            foreach (var language in new[] { UiLanguage.UzLatn, UiLanguage.UzCyrl, UiLanguage.Ru })
+            {
+                var window = new SettingsWindow(store, () => { }, language);
+                window.Show();
+                await window.SettingsLoaded;
+                for (var tab = 0; tab < 2; tab++) // ikkala varaq: server, terminal
+                {
+                    window.SelectTab(tab);
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background); // layout tugasin
+                    var size = new PixelSize((int)window.Bounds.Width, (int)window.Bounds.Height);
+                    using var bitmap = new RenderTargetBitmap(size);
+                    bitmap.Render(window);
+                    bitmap.Save(Path.Combine(folder, $"agent-settings-{(tab == 0 ? "server" : "terminal")}-{UiLanguages.Code(language)}.png"));
+                }
+                window.Close();
+            }
+            Log.Information("Snapshot: {Folder}", folder);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Snapshot xatosi");
+        }
+        finally
+        {
+            _lifetime?.Shutdown();
+        }
+    }
+
     private void OpenLogs()
     {
         try
@@ -133,6 +195,7 @@ public sealed class TrayApp(AppPaths paths, AgentStatusFeed feed, IHostApplicati
     {
         Log.Information("Tray: foydalanuvchi agentni to'xtatdi");
         _window?.Close();
+        _settings?.Close();
         _lifetime?.Shutdown(); // Program host'ni to'xtatadi
     }
 

@@ -26,6 +26,8 @@ Toza kompyuterda server bitta buyruq bilan ishga tushadi. `docker-compose.yml` o
    ```
 
    - Ixtiyoriy: `OYLIK_PORT` (default 5000) va `OYLIK_CONTAINER_NAME` (default `oylik-server`).
+     `OYLIK_PORT` konteynerga `Server__LanPort` sifatida ham beriladi — u `/api/health` javobidagi `lanPort`. Klient lokal
+     tarmoqda serverni shu port bo'yicha qidiradi (TZ 6.1 «Manzilni o'zi topish»).
    - Bo'sh `OYLIK_DB_PASSWORD` bilan `db` ishga tushmaydi, server ham uni kutib qoladi.
    - Parol `db` birinchi marta ishga tushganda o'rnatiladi. Keyin `.env` da o'zgartirish yetmaydi: PostgreSQL ichida `ALTER ROLE oylik PASSWORD ...` ham kerak.
 
@@ -89,15 +91,44 @@ docker compose -f src/Oylik.Server/docker-compose.yml -f src/Oylik.Server/docker
 ## 3. Tekshirish
 
 ```powershell
-docker logs oylik-server --tail 20     # "Baza: Postgres" — migratsiya o'tdi
-curl http://localhost:5000/api/health  # {"status":"ok",...}
+docker logs oylik-server --tail 20     # "Baza: Postgres · Server ID: …" — migratsiya o'tdi
+curl http://127.0.0.1:5000/api/health  # {"status":"ok",...,"serverId":"…","lanPort":5000}
 ```
+
+**Server ID** (TZ 6.1): server birinchi ishga tushganda bitta GUID yaratadi va uni bazada (`ServerIdentities` jadvali)
+saqlaydi. ID `/api/health` javobida (`serverId`) va logda ko'rinadi. Desktop, agent va telefon birinchi muvaffaqiyatli
+ulanishda shu ID'ni eslab qoladi. Keyin boshqa ID qaytargan manzilga kalit, kod va voqea yuborilmaydi: lokal va global
+manzil bir xil serverga tegishli bo'lishi kerak. ID bazada saqlangani uchun baza zaxiradan tiklansa yoki server boshqa
+kompyuterga ko'chirilsa, u o'sha server bo'lib qoladi. Baza yangidan yaratilsa, ID ham yangi bo'ladi: klientlar «Shu
+serverga o'tilsinmi?» deb so'raydi va qayta ro'yxatdan o'tish kerak bo'ladi. Ma'lumotni saqlab qolish uchun bazani
+zaxiradan tiklang (pastdagi «Tiklash» bo'limiga qarang).
 
 Bazada `__EFMigrationsHistory`, `Installations`, `ApiKeys`, `Employees`, `Events` va boshqa jadvallar paydo bo'ladi.
 
 Eski SQLite `oylik-data` docker volume'i endi ishlatilmaydi. Prod'da ko'chiriladigan ma'lumot bo'lmagani uchun uni `docker volume rm` bilan o'chirish mumkin.
 
-## 4. Dasturchi uchun
+## 4. Tiklash (desktop bazasi yo'qolganda)
+
+Desktop kompyuterining bazasi (`%LOCALAPPDATA%\Oylik`) yo'qolsa yoki desktop yangi kompyuterga ko'chirilsa, server
+ma'lumoti saqlanib qoladi. Shu o'rnatmaga qayta ulanish uchun:
+
+1. Sozlamalar → Server: server manzil(lar)i, **ro'yxatdan o'tish kaliti** (`OYLIK_REGISTRATION_KEY`) va
+   **«Mavjud o'rnatma ID (tiklash)»** maydoniga eski o'rnatma ID'sini kiriting (u serverdagi `Installations.Id`,
+   eski desktopning «Kompyuter ID»si yoki agent/telefon ulanishida ishlatilgan ID).
+2. **[Serverga ulash]**: server o'rnatma mavjudligini ko'radi va unga **yangi desktop API kaliti** beradi.
+   O'rnatma nomi o'zgarmaydi. **Eski kalitlar bekor qilinmaydi**, chunki boshqa desktop yoki agent ularni ishlatayotgan
+   bo'lishi mumkin. Server logida `O'rnatma qayta kalitlandi: <id>` yoziladi.
+3. Desktop shu o'rnatma ID'siga o'tadi, kursorlarni 0 qiladi va serverdan xodimlar hamda davomatni to'liq tortadi.
+   Lokal bazada xodim bo'lsa, avval tasdiq so'raladi.
+
+Kalitsiz yoki noto'g'ri kalit bilan mavjud o'rnatmaga ulanib bo'lmaydi (403). Ro'yxatdan o'tish kaliti — o'rnatmaga to'liq
+kirish huquqi, uni maxfiy saqlang. Agent bazasini tiklash — `docs/agent.md` → «Tiklash».
+
+**Yuzlar:** agent terminaldagi xodim yuzini (`HikTerminalClient.DownloadFaceAsync`) serverga yoza oladi
+(`PUT /api/employees/{id}/face`, agent kaliti). Bu faqat serverda shu xodim yuzi **yo'q** bo'lsa ishlaydi. Yuz bor bo'lsa,
+ustiga yozilmaydi: javob 200 va unda serverdagi mavjud yuz qaytadi (`UpdatedAt` o'zgarmaydi). Desktop avvalgidek ustiga yozadi.
+
+## 5. Dasturchi uchun
 
 Yangi migratsiya qo'shish (`dotnet ef` PostgreSQL migratsiyasi chiqaradi, bunda bazaga ulanilmaydi):
 

@@ -180,6 +180,7 @@ public sealed partial class PayrollService : IDisposable
     public async Task<CloseResult> ClosePeriodAsync(PayrollPeriod period)
     {
         period.EnsureOpen();
+        PayrollEngine.EnsureNoPreviousOpen(period, _db.Periods.Local); // R6.5 — backupdan oldin
         var next = FindPeriod(period.Key.Next());
         if (next is { IsClosed: true })
             throw new DomainException(DomainError.NextPeriodClosed, $"{next.Key.DisplayName} yopilgan — avval uni qayta oching.", next.Key);
@@ -191,19 +192,28 @@ public sealed partial class PayrollService : IDisposable
         RecalculateOpenSchedules(); // H10: oxirgi holat bilan — R6 qarz ko'chishi to'g'ri Jami bilan; yopilgach muzlaydi
         return await RunAsync(engine =>
         {
-            var result = engine.Close(period, next, _db.Employees.Local);
+            var result = engine.Close(period, next, _db.Employees.Local, _db.Periods.Local);
             if (result.NextPeriodCreated)
                 _db.Periods.Add(result.NextPeriod!);
             return result;
         });
     }
 
-    /// <summary>R8.</summary>
-    public Task ReopenPeriodAsync(PayrollPeriod period) => RunAsync(engine =>
+    /// <summary>R8 zanjiri (UI tasdig'i uchun): shu yopiq oy va undan keyingi barcha yopiq oylar, tartibda.</summary>
+    public IReadOnlyList<PayrollPeriod> ReopenChain(PayrollPeriod period) => PayrollEngine.ReopenChain(period, _db.Periods.Local);
+
+    /// <summary>R8: shu oy va keyingi yopiq oylar qayta ochiladi; Schedule qatorlari H10 bo'yicha qayta hisoblanadi.</summary>
+    public async Task<ReopenResult> ReopenPeriodAsync(PayrollPeriod period)
     {
-        var removed = engine.Reopen(period, FindPeriod(period.Key.Next()));
-        _db.Advances.RemoveRange(removed);
-    });
+        foreach (var p in ReopenChain(period))
+            await EnsureEventsLoadedAsync(p.Key); // H10: RunAsync'dagi RecalculateOpenSchedules to'liq davomat bilan
+        return await RunAsync(engine =>
+        {
+            var result = engine.Reopen(period, _db.Periods.Local);
+            _db.Advances.RemoveRange(result.RemovedAdvances);
+            return result;
+        });
+    }
 
     // ---------- Qator ----------
 
@@ -299,16 +309,37 @@ public sealed partial class PayrollService : IDisposable
             e.SetEmployeeActive(employee, active);
         });
 
-    public bool HasHistory(Employee employee) => _db.Lines.Local.Any(l => l.EmployeeId == employee.Id);
+    /// <summary>5.4 (<see cref="PayrollEngine.EmployeeHasHistory"/>) — xotiradagi oylar va davomat voqealari bo'yicha.</summary>
+    public bool HasHistory(Employee employee) => PayrollEngine.EmployeeHasHistory(
+        _db.Periods.Local, employee.Id, _db.AttendanceEvents.Local.Any(x => x.EmployeeId == employee.Id));
 
     /// <summary>
-    /// 5.4: o'chirish — faqat birorta oyda qatori bo'lmasa. Bosqich 3: iz (tombstone) qoladi — keyingi sinxronda serverga
-    /// IsActive=false bo'lib boradi (server upsert-only; aks holda boshqa zavodda xodim "tirilib" qoladi).
+    /// 5.4: o'chirish — faqat tarixsiz xodim (<see cref="PayrollEngine.EmployeeHasHistory"/>); ochiq oylardagi bo'sh qatorlari
+    /// ham olib tashlanadi (audit). Bosqich 3: iz (tombstone) qoladi — keyingi sinxronda serverga IsActive=false bo'lib boradi
+    /// (server upsert-only; aks holda boshqa zavodda xodim "tirilib" qoladi).
     /// </summary>
-    public Task DeleteEmployeeAsync(Employee employee) => RunAsync(e =>
+    public async Task DeleteEmployeeAsync(Employee employee)
     {
-        if (HasHistory(employee))
-            throw new DomainException(DomainError.EmployeeHasHistory, "Xodimning oylarda qatori bor — faqat nofaol qilish mumkin.");
+        // xotirada yuklanmagan (eski) davomat voqealari ham hisobga olinadi
+        var hasOldEvents = await _db.AttendanceEvents.AnyAsync(x => x.EmployeeId == employee.Id);
+        await RunAsync(e =>
+        {
+            if (hasOldEvents || HasHistory(employee))
+                throw new DomainException(DomainError.EmployeeHasHistory,
+                    "Xodimning tarixi bor (oylik, avans yoki davomat) — faqat nofaol qilish mumkin.");
+            foreach (var period in _db.Periods.Local.Where(p => !p.IsClosed).ToList())
+            {
+                if (period.FindLine(employee.Id) is not { } line)
+                    continue;
+                e.RemoveLine(period, line);
+                _db.Lines.Remove(line);
+            }
+            DeleteEmployeeCore(e, employee);
+        });
+    }
+
+    private void DeleteEmployeeCore(PayrollEngine e, Employee employee)
+    {
         e.Log("Employee", employee.Id, "Deleted", employee.FullName, null);
         if (_db.EmployeeTombstones.Find(employee.Id) is null)
             _db.EmployeeTombstones.Add(new EmployeeTombstone
@@ -319,7 +350,7 @@ public sealed partial class PayrollService : IDisposable
                 DeletedAt = _clock.GetUtcNow(),
             });
         _db.Employees.Remove(employee);
-    });
+    }
 
     // ---------- Sozlamalar ----------
 

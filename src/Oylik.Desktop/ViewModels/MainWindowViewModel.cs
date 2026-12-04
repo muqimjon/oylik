@@ -24,15 +24,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Employees = new EmployeesViewModel(this);
         Periods = new PeriodsViewModel(this);
         Audit = new AuditViewModel(this);
-        Sync = new SyncService(service, RunDbAsync, IsAgentRunning) { AgentRealtime = () => Oylik.Data.Agent.AgentRealtimeFile.Read(Paths) };
-        FaceTerminal = new FaceTerminalService(service, RunDbAsync, IsAgentRunning);
-        Sync.EmployeesPulled = pulled => FaceTerminal.PushPulledEmployeesAsync(pulled.ForTerminal); // Bosqich 3
+        Sync = new SyncService(service, RunDbAsync);
+        Terminal = new TerminalService(Sync); // Bosqich 5: terminal — server → agent orqali
         Attendance = new AttendanceViewModel(this);
         Settings = new SettingsViewModel(this);
         Login = new LoginViewModel(this);
         _currentPage = Payroll;
         Sync.Synced += (_, _) => OnSynced();
-        FaceTerminal.Changed += (_, _) => OnSynced();
+        Sync.LocalServerUrlFound += url => Settings.OnLocalServerUrlFound(url);
+        Terminal.Changed += (_, _) => OnSynced();
         Strings.LanguageChanged += OnLanguageChanged;
     }
 
@@ -47,7 +47,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public SettingsViewModel Settings { get; }
     public AttendanceViewModel Attendance { get; }
     public SyncService Sync { get; }
-    public FaceTerminalService FaceTerminal { get; }
+    public TerminalService Terminal { get; }
     public LoginViewModel Login { get; }
 
     [ObservableProperty] private object _currentPage;
@@ -55,6 +55,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _savedText = "";
     [ObservableProperty] private string _backupText = "";
     [ObservableProperty] private string? _statusError;
+
+    /// <summary>Uzoq jarayon matni (masalan, terminal yuz olmoqda); null — yashirin.</summary>
+    [ObservableProperty] private string? _statusMessage;
     [ObservableProperty] private bool _isReady;
     [ObservableProperty] private string _companyName = "";
 
@@ -162,8 +165,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             if (!NoSync)
             {
                 Sync.Start();
-                FaceTerminal.Start();
-                StartAgentWatch();
+                _ = Terminal.RefreshAsync();
             }
         }
         catch (Exception ex)
@@ -253,54 +255,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    // ---------- Bosqich 2: fon agenti bilan bitta baza ----------
-
-    /// <summary>Agent (boshqa jarayon) yozganini olish oralig'i — terminal poll bilan bir xil.</summary>
-    public static readonly TimeSpan AgentWatchInterval = TimeSpan.FromSeconds(10);
-
-    private Avalonia.Threading.DispatcherTimer? _agentWatch;
-    private bool _agentWasRunning;
-
-    /// <summary>Shu bazaning fon agenti ishlayaptimi (nomli mutex). Testlar uchun almashtiriladi.</summary>
-    public Func<AppPaths, bool> AgentProbe { get; set; } = Oylik.Data.Agent.AgentLock.IsHeld;
-
-    private bool IsAgentRunning() => AgentProbe(Paths);
-
-    private void StartAgentWatch()
-    {
-        _agentWatch = new Avalonia.Threading.DispatcherTimer { Interval = AgentWatchInterval };
-        _agentWatch.Tick += async (_, _) => await RefreshFromAgentAsync();
-        _agentWatch.Start();
-    }
-
-    /// <summary>
-    /// Agent ishlayotganda (va to'xtagan zahoti bir marta) — u bazaga yozgan davomat/qurilma/sinxron holatini xotiraga oladi
-    /// va ekranlarni yangilaydi. Agent yo'q bo'lsa hech narsa qilmaydi (desktop o'zi yagona yozuvchi).
-    /// </summary>
-    public async Task RefreshFromAgentAsync()
-    {
-        var running = IsAgentRunning();
-        if (!running && !_agentWasRunning)
-            return;
-        _agentWasRunning = running;
-        if (!IsReady)
-            return;
-        Oylik.Data.StoreChanges? changes = null;
-        try
-        {
-            await RunDbAsync(async () => changes = await Service.RefreshFromStoreAsync());
-        }
-        catch (Exception ex)
-        {
-            Log.Warning(ex, "Bazadan yangilashda xato (agent)");
-            return;
-        }
-        if (changes is { Any: true })
-            OnSynced();
-        if (Sync.IsAgentMode)
-            Sync.UpdateStatus(); // Bosqich 4: agentning real-time holati (🟢/🟡/🔴)
-    }
-
     /// <summary>Mavzuni darhol qo'llash (App beradi).</summary>
     public Action<UiTheme>? ApplyTheme { get; set; }
 
@@ -326,6 +280,29 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void ShowError(string message) => StatusError = message;
 
+    /// <summary>R8: zanjir tasdig'i (keyingi yopiq oylar ro'yxati) → qayta ochish. Oylar ekrani va Oylik yuqori paneli.</summary>
+    public async Task<bool> ReopenPeriodAsync(PayrollPeriod period)
+    {
+        if (!Demand(Access.Edit))
+            return false;
+        var chain = Service.ReopenChain(period);
+        if (chain.Count == 0)
+            return false;
+        var later = Strings.ReopenLaterMonths(chain.Skip(1).Select(p => p.Key));
+        if (!await Dialogs.ConfirmAsync(Strings.ConfirmReopen(Strings.Month(period.Key), later), Strings.ReopenPeriod, Strings.Cancel))
+            return false;
+        return await RunAsync(() => Service.ReopenPeriodAsync(period));
+    }
+
+    /// <summary>R5: ochiq oy bo'lsa yangi oy ochilmaydi — xabar (tasdiq so'ralmasdan); false — davom etilmaydi.</summary>
+    public bool EnsureNoOpenPeriod()
+    {
+        if (Service.Periods.Where(p => !p.IsClosed).OrderBy(p => p.Key).FirstOrDefault() is not { } open)
+            return true;
+        ShowError(Strings.OpenPeriodFirst(open.Key));
+        return false;
+    }
+
     /// <summary>
     /// H11: yopishdan oldin — oyda tasdiqlanmagan voqealar bo'lsa ogohlantirish: [Ro'yxatga o'tish] (Davomat, shu oy)
     /// [Baribir yopish] [Bekor qilish]. true — yopishda davom etiladi.
@@ -349,7 +326,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         Strings.LanguageChanged -= OnLanguageChanged;
-        _agentWatch?.Stop();
         Sync.Stop();
     }
 

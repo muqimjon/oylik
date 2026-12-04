@@ -87,6 +87,10 @@ public static partial class Strings
     public static string ImportExcel => L("Excel'dan import", "Импорт из Excel");
     public static string ExportExcel => L("Excel'ga eksport", "Экспорт в Excel");
     public static string ClosePeriod => L("Oyni yopish", "Закрыть месяц");
+
+    /// <summary>R5: yangi oy faqat barcha oylar yopiq bo'lsa.</summary>
+    public static string OpenPeriodFirst(MonthKey open) =>
+        F($"Avval ochiq oyni yoping — {Month(open)}.", $"Сначала закройте открытый месяц — {Month(open)}.");
     public static string ReopenPeriod => L("Qayta ochish", "Открыть заново");
     public static string Open => L("Ochiq", "Открыт");
     public static string Search => L("Qidirish (Ctrl+F)", "Поиск (Ctrl+F)");
@@ -132,9 +136,15 @@ public static partial class Strings
             ? F($"\nQoldig'i manfiy {debtors} ta xodimga keyingi oyda «qarz» avansi yoziladi.",
                 $"\nСотрудникам с отрицательным остатком ({debtors}) в следующем месяце будет записан аванс «долг».")
             : "");
-    public static string ConfirmReopen(string month) => F(
-        $"{month} qayta ochilsinmi?\n\nKeyingi oyga o'tgan «qarz» yozuvlari olib tashlanadi. Qayta yopilganda yangidan hisoblanadi.",
-        $"Открыть {month} заново?\n\nЗаписи «долг», перенесённые в следующий месяц, будут удалены. При повторном закрытии они рассчитаются заново.");
+    /// <summary>R8 tasdig'i. <paramref name="laterMonths"/> — zanjirdagi keyingi yopiq oylar ("Oktabr, Noyabr"), bo'sh bo'lsa — faqat shu oy.</summary>
+    public static string ConfirmReopen(string month, string laterMonths = "") => string.IsNullOrEmpty(laterMonths)
+        ? F($"{month} qayta ochilsinmi?\n\nKeyingi oyga o'tgan «qarz» yozuvlari olib tashlanadi. Qayta yopilganda yangidan hisoblanadi.",
+            $"Открыть {month} заново?\n\nЗаписи «долг», перенесённые в следующий месяц, будут удалены. При повторном закрытии они рассчитаются заново.")
+        : F($"{month} qayta ochilsinmi?\n\nUndan keyingi yopiq oylar ham qayta ochiladi: {laterMonths}.\nKeyingi oylarga o'tgan «qarz» yozuvlari olib tashlanadi. Qayta yopilganda yangidan hisoblanadi.\nOylarni tartib bilan qayta yoping.",
+            $"Открыть {month} заново?\n\nСледующие закрытые месяцы тоже будут открыты: {laterMonths}.\nЗаписи «долг», перенесённые в следующие месяцы, будут удалены. При повторном закрытии они рассчитаются заново.\nЗакрывайте месяцы заново по порядку.");
+
+    /// <summary>R8: zanjirdagi keyingi oylar nomi — tasdiq matni uchun.</summary>
+    public static string ReopenLaterMonths(IEnumerable<MonthKey> later) => string.Join(", ", later.Select(Month));
     public static string ConfirmRemoveLine(string name, string month) => F(
         $"{name} {month} jadvalidan olib tashlansinmi?",
         $"Убрать {name} из ведомости за {month}?");
@@ -195,8 +205,8 @@ public static partial class Strings
     public static string IsInactive => L("Nofaol", "Неактивен");
     public static string Delete => L("O'chirish", "Удалить");
     public static string DeleteBlocked => L(
-        "O'chirib bo'lmaydi — oylarda qatori bor. Nofaol qiling.",
-        "Удалить нельзя — есть строки в месяцах. Сделайте неактивным.");
+        "Xodimning tarixi bor (oylik, avans yoki davomat) — faqat nofaol qilish mumkin.",
+        "У сотрудника есть история (зарплата, аванс или посещаемость) — можно только сделать неактивным.");
     public static string ConfirmDeleteEmployee(string name) => F($"{name} o'chirilsinmi?", $"Удалить {name}?");
 
     // Oylar ekrani
@@ -317,6 +327,22 @@ public static partial class Strings
     public static string ServerUnreachable(string error) => F($"Serverga ulanib bo'lmadi: {error}", $"Не удалось подключиться к серверу: {error}");
     public static string ServerNotConfigured => L("Server: sozlanmagan", "Сервер: не настроен");
 
+    // ---------- 6.1: server kimligi, manzilni o'zi topish ----------
+    public static string ServerAddressesDiffer => L(
+        "Lokal va global manzil boshqa-boshqa serverga tegishli — saqlanmadi.",
+        "Локальный и глобальный адреса принадлежат разным серверам — не сохранено.");
+    public static string ConfirmSwitchServer => L(
+        "Bu manzil boshqa serverga tegishli.\n\nShu serverga o'tilsinmi? Ulanish kaliti bekor bo'ladi — qaytadan ro'yxatdan o'tish/ulanish kerak.",
+        "Этот адрес принадлежит другому серверу.\n\nПерейти на этот сервер? Ключ подключения будет сброшен — нужно заново зарегистрироваться/подключиться.");
+    public static string ServerSwitchCancelled => L(
+        "Saqlanmadi: manzil boshqa serverga tegishli.", "Не сохранено: адрес принадлежит другому серверу.");
+    public static string ServerSwitched => L(
+        "Boshqa serverga o'tildi — ulanmagan. Ro'yxatdan o'tish kalitini kiriting yoki mavjud o'rnatmaga ulaning.",
+        "Выполнен переход на другой сервер — не подключено. Введите ключ регистрации или подключитесь к существующей установке.");
+    public static string ServerAddressForeign(string url) =>
+        F($"Manzil boshqa serverga tegishli: {url} — Sozlamalarda tekshiring.", $"Адрес принадлежит другому серверу: {url} — проверьте в настройках.");
+    public static string LocalServerFound(string url) => F($"Lokal manzil topildi va saqlandi: {url}", $"Локальный адрес найден и сохранён: {url}");
+
     // ---------- Ko'p-zavod: ulanish (Bosqich 3) ----------
     public static string JoinSection => L("Boshqa zavod", "Другой завод");
     public static string JoinHint => L(
@@ -330,6 +356,14 @@ public static partial class Strings
     public static string JoinExistingHint => L(
         "Yuqorida server manzilini kiriting (ro'yxatdan o'tish kaliti kerak emas), keyin asosiy kompyuter ID va ulanish kodini.",
         "Укажите выше адрес сервера (ключ регистрации не нужен), затем ID основного компьютера и код подключения.");
+    public static string RestoreInstallationIdLabel => L("Mavjud o'rnatma ID (tiklash)", "ID существующей установки (восстановление)");
+    public static string RestoreInstallationIdHint => L(
+        "Baza yo'qolgan bo'lsa: serverdagi o'rnatma ID'si — xodimlar va davomat serverdan tortib olinadi. Odatda bo'sh qoldiriladi.",
+        "Если база утеряна: ID установки на сервере — сотрудники и посещаемость будут загружены с сервера. Обычно оставляют пустым.");
+    public static string RestoreInstallationIdInvalid => L("O'rnatma ID noto'g'ri.", "Неверный ID установки.");
+    public static string ConfirmRestoreInstallation(Guid installationId) => F(
+        $"Bu kompyuter {installationId} o'rnatmasiga ulanadi. Serverdagi xodimlar va davomat tortib olinadi.\n\nDavom etilsinmi?",
+        $"Этот компьютер будет подключён к установке {installationId}. Сотрудники и посещаемость будут загружены с сервера.\n\nПродолжить?");
     public static string JoinInstallationIdLabel => L("Asosiy kompyuter ID", "ID основного компьютера");
     public static string JoinCodeLabel => L("Ulanish kodi", "Код подключения");
     public static string JoinButton => L("Ulanish", "Подключиться");
@@ -384,11 +418,12 @@ public static partial class Strings
     public static string CurrentRoleLabel(UserRole role) => F($"Rol: {RoleName(role)}", $"Роль: {RoleName(role)}");
 
     // ---------- Yuz terminali (2.3) ----------
+    // TerminalSection/Url/Password/Enabled/RequireConfirm/Test/Save/Saved/TestOk/UrlRequired/PasswordRequired — agent «Sozlamalar…» oynasida.
     public static string FaceTerminal => L("Yuz terminali", "Терминал распознавания лиц");
     public static string TerminalSection => L("Face ID terminal", "Терминал Face ID");
     public static string TerminalHint => L(
-        "Hikvision yuz terminali manzilini va admin parolini kiriting. Server terminaldan kelish/ketishni avtomatik o'qiydi.",
-        "Введите адрес терминала Hikvision и пароль администратора. Сервер автоматически считывает приходы/уходы с терминала.");
+        "Terminal bilan fon agenti ishlaydi (o'sha kompyuterda, terminal tarmog'ida). Bu yerda — holati va buyruqlar server orqali.",
+        "С терминалом работает фоновый агент (на том компьютере, в сети терминала). Здесь — его состояние и команды через сервер.");
     public static string TerminalUrlLabel => L("Terminal manzili (masalan 192.168.1.2)", "Адрес терминала (например 192.168.1.2)");
     public static string TerminalPasswordLabel => L("Admin paroli", "Пароль администратора");
     public static string TerminalEnabledLabel => L("Terminaldan davomat o'qilsin", "Считывать посещаемость с терминала");
@@ -397,25 +432,11 @@ public static partial class Strings
         "Сотрудник сам выбирает «Приход/Уход» на экране (иначе 1-е распознавание — Приход, следующее — Уход)");
     public static string TerminalTest => L("Tekshirish", "Проверить");
     public static string TerminalSave => L("Saqlash", "Сохранить");
-    public static string TerminalConnected => L("Terminal: ulangan", "Терминал: подключён");
-    /// <summary>Bosqich 2: terminal davomatini fon agenti o'qiyapti (desktop so'ramaydi).</summary>
-    public static string TerminalViaAgent(DateTimeOffset? lastSeen) => lastSeen is { } at
-        ? F($"Terminal: fon xizmati orqali · oxirgi {at:HH:mm}", $"Терминал: через фоновую службу · последний {at:HH:mm}")
-        : L("Terminal: fon xizmati orqali", "Терминал: через фоновую службу");
-    public static string TerminalNotConnected => L("Terminal: ulanmagan", "Терминал: нет связи");
-    public static string TerminalDisabled => L("Terminal: o'chiq", "Терминал: выключен");
     public static string TerminalUrlRequired => L("Terminal manzilini kiriting.", "Введите адрес терминала.");
     public static string TerminalPasswordRequired => L("Admin parolini kiriting.", "Введите пароль администратора.");
     public static string TerminalTestOk(string model, string fw) =>
         F($"Ulandi: {model} (proshivka {fw}).", $"Подключено: {model} (прошивка {fw}).");
     public static string TerminalSaved => L("Terminal sozlamalari saqlandi.", "Настройки терминала сохранены.");
-    public static string TerminalSyncAll => L("Xodimlarni terminalga yozish", "Записать сотрудников в терминал");
-    public static string TerminalSyncAllHint => L(
-        "Hamma xodim terminalga ID+ism bilan yoziladi (yuzni terminalda yoki fotodan qo'shasiz).",
-        "Все сотрудники записываются в терминал с ID+именем (лицо добавляете на терминале или из фото).");
-    public static string TerminalSyncResult(int ok, int fail) => fail == 0
-        ? L($"{ok} ta xodim terminalga yozildi.", $"Записано сотрудников: {ok}.")
-        : L($"{ok} ta yozildi, {fail} ta xato.", $"Записано: {ok}, ошибок: {fail}.");
     public static string TerminalEnrollFace => L(
         "Yuz qo'shish (terminalda olish yoki rasm yuklash)", "Добавить лицо (снять на терминале или загрузить фото)");
     public static string TerminalFaceHas => L("Yuz qo'yilgan — almashtirish uchun bosing", "Лицо добавлено — нажмите, чтобы заменить");
@@ -432,10 +453,59 @@ public static partial class Strings
     public static string TerminalFaceUploaded => L("Yuz terminalga yuklandi.", "Лицо загружено в терминал.");
     public static string TerminalFacePickImage => L("Yuz surati (JPEG)", "Фото лица (JPEG)");
 
-    /// <summary>Bosqich 2: server sinxronini fon agenti qilyapti.</summary>
-    public static string ServerViaAgent(DateTimeOffset? lastSync) => lastSync is { } at
-        ? F($"Server: fon xizmati orqali · oxirgi {at:HH:mm}", $"Сервер: через фоновую службу · последняя {at:HH:mm}")
-        : L("Server: fon xizmati orqali", "Сервер: через фоновую службу");
+    // Bosqich 5 (zanjir): terminal — agent orqali, desktop serverga buyruq beradi
+    public static string TerminalSummary(int total, int online) => total == 0
+        ? L("Terminal: agent yo'q", "Терминал: агента нет")
+        : total == 1
+            ? (online == 1 ? L("Terminal: ulangan", "Терминал: подключён") : L("Terminal: aloqa yo'q", "Терминал: нет связи"))
+            : F($"Terminallar: {online}/{total} ulangan", $"Терминалы: подключено {online}/{total}");
+    public static string TerminalNone => L(
+        "Hali hech bir agent terminal holatini yozmagan. Terminal yonidagi kompyuterga agentni o'rnating va unda «Sozlamalar…» oynasiga ulanish kodini kiriting.",
+        "Ни один агент ещё не сообщил состояние терминала. Установите агент на компьютер рядом с терминалом и введите в нём код подключения («Настройки…»).");
+    public static string TerminalNoServer => L("Avval serverga ulaning (Sozlamalar → Server).", "Сначала подключитесь к серверу (Настройки → Сервер).");
+    public static string TerminalOnline => L("ulangan", "подключён");
+    public static string TerminalOffline => L("aloqa yo'q", "нет связи");
+    public static string TerminalUsers(int users, int faces) =>
+        F($"Xodimlar: {users} · yuzi bor: {faces}", $"Сотрудников: {users} · с лицом: {faces}");
+    public static string TerminalReported(DateTimeOffset at) => F($"Holat: {at:dd.MM HH:mm}", $"Состояние: {at:dd.MM HH:mm}");
+    public static string TerminalChooseTitle => L("Qaysi terminal?", "Какой терминал?");
+    public static string TerminalChoosePrompt => L("Buyruq qaysi terminalga yuborilsin?", "На какой терминал отправить команду?");
+    public static string TerminalAllTerminals => L("Hammasiga", "На все");
+    public static string TerminalPushAll => L("Xodimlarni terminalga yozish", "Записать сотрудников в терминал");
+    public static string TerminalPushAllHint => L(
+        "Hamma xodim (ID+ism) va serverdagi yuz rasmlari terminalga qayta yoziladi — terminal almashganda.",
+        "Все сотрудники (ID+имя) и фото лиц с сервера заново записываются в терминал — при замене терминала.");
+    public static string TerminalApplyMode => L("Rejimni qo'llash", "Применить режим");
+    public static string TerminalRefresh => L("Yangilash", "Обновить");
+    public static string TerminalWipe => L("Terminaldan hammasini o'chirish", "Удалить всех из терминала");
+    public static string TerminalWipeConfirm => L(
+        "Terminaldagi BARCHA xodim va yuzlar o'chiriladi (dasturdagi xodimlar qoladi). Davom etilsinmi?",
+        "Из терминала будут удалены ВСЕ сотрудники и лица (в программе они останутся). Продолжить?");
+    public static string TerminalCommandSent => L("Buyruq yuborildi — agent bajaradi.", "Команда отправлена — агент выполнит.");
+    public static string TerminalCommandFailed => L("Terminal buyruqni bajarmadi.", "Терминал не выполнил команду.");
+    public static string TerminalCommandTimeout => L(
+        "Agent javob bermadi (vaqt tugadi). Agent ishlayotganini va terminal tarmoqda ekanini tekshiring.",
+        "Агент не ответил (время вышло). Проверьте, что агент работает и терминал в сети.");
+    public static string TerminalFaceWaiting => L("Terminal yuzni olmoqda…", "Терминал снимает лицо…");
+    public static string TerminalFaceCaptured(string name) => F($"{name}: olingan yuz", $"{name}: снятое лицо");
+    public static string TerminalRecentCommands => L("Oxirgi buyruqlar", "Последние команды");
+    public static string TerminalCommandName(Oylik.Contracts.TerminalCommandType type) => type switch
+    {
+        Oylik.Contracts.TerminalCommandType.CaptureFace => L("Yuz olish", "Снять лицо"),
+        Oylik.Contracts.TerminalCommandType.UploadFace => L("Yuz yuklash", "Загрузить лицо"),
+        Oylik.Contracts.TerminalCommandType.DeleteUser => L("Xodimni o'chirish", "Удалить сотрудника"),
+        Oylik.Contracts.TerminalCommandType.PushAll => L("Hammasini yozish", "Записать всех"),
+        Oylik.Contracts.TerminalCommandType.SetMode => L("Rejim", "Режим"),
+        Oylik.Contracts.TerminalCommandType.WipeUsers => L("Hammasini o'chirish", "Удалить всех"),
+        _ => type.ToString(),
+    };
+    public static string TerminalCommandStatusName(Oylik.Contracts.TerminalCommandStatus status) => status switch
+    {
+        Oylik.Contracts.TerminalCommandStatus.Pending => L("navbatda", "в очереди"),
+        Oylik.Contracts.TerminalCommandStatus.Running => L("bajarilmoqda", "выполняется"),
+        Oylik.Contracts.TerminalCommandStatus.Done => L("bajarildi", "выполнено"),
+        _ => L("xato", "ошибка"),
+    };
 
     // Bosqich 4: real-time (SignalR) va polling sozlamalari
     public static string RealtimeSection => L("Sinxronlash tezligi", "Скорость синхронизации");
@@ -451,8 +521,15 @@ public static partial class Strings
         Oylik.Data.Sync.SyncIndicator.Realtime => L("Tezkor aloqa ulangan", "Мгновенная связь подключена"),
         Oylik.Data.Sync.SyncIndicator.Polling => L("Davriy tekshiruv", "Периодическая проверка"),
         Oylik.Data.Sync.SyncIndicator.Offline => L("Oflayn", "Офлайн"),
+        Oylik.Data.Sync.SyncIndicator.Connecting => L("Ulanmoqda…", "Подключение…"),
+        Oylik.Data.Sync.SyncIndicator.Stale => L("Sinxron eskirgan", "Синхронизация устарела"),
         _ => "",
     };
+    // Bosqich 4 #5: kalit boshqa Windows foydalanuvchisi uchun shifrlangan (DPAPI) — ro'yxat formasi o'rniga aniq xabar
+    public static string ApiKeyForeignUser =>
+        L("Server kaliti kompyuterning boshqa foydalanuvchisi uchun saqlangan. Dasturni sozlagan foydalanuvchi nomidan oching yoki serverdan uzib, qayta ulang.",
+          "Ключ сервера сохранён для другого пользователя компьютера. Откройте программу от имени пользователя, который её настроил, или отключитесь от сервера и подключитесь заново.");
+    public static string SaveServerAddresses => L("Manzillarni saqlash", "Сохранить адреса");
 
     // Bosqich 2: Oylik.Agent tray ikonasi (agent bu faylni havola qilib kompilyatsiya qiladi — Avalonia'siz qismi)
     public static string AgentTrayTitle => L("Oylik agent", "Oylik агент");
@@ -493,6 +570,53 @@ public static partial class Strings
     public static string AgentMenuExit => L("Chiqish (agentni to'xtatish)", "Выход (остановить агент)");
     public static string AgentStatusClose => L("Yopish", "Закрыть");
 
+    // Bosqich 4 (reja #2): agent tray «Sozlamalar…» oynasi — faqat mavjud o'rnatmaga ulanish (JOIN) + terminal
+    public static string AgentMenuSettings => L("Sozlamalar…", "Настройки…");
+    public static string AgentSettingsTitle => L("Oylik agent — sozlamalar", "Oylik агент — настройки");
+    public static string AgentSettingsLoading => L("Yuklanmoqda…", "Загрузка…");
+    public static string AgentTabServer => L("Server", "Сервер");
+    public static string AgentTabTerminal => L("Terminal", "Терминал");
+    public static string AgentSettingsServerSection => L("Server: mavjud o'rnatmaga ulanish", "Сервер: подключение к существующей установке");
+    public static string AgentSettingsServerHint => L(
+        "Asosiy kompyuterda Sozlamalar → Server → «Ulanish kodi yaratish»ni bosing. Server manzili, u yerdagi Kompyuter ID va kodni shu yerga kiriting. "
+        + "Bu kompyuter o'z kalitini oladi; xodimlar va davomat umumiy bo'ladi.",
+        "На основном компьютере нажмите Настройки → Сервер → «Создать код подключения». Введите здесь адрес сервера, ID компьютера оттуда и код. "
+        + "Этот компьютер получит свой ключ; сотрудники и посещаемость будут общими.");
+    public static string AgentServerJoined(string installationId) => F(
+        $"Ulangan · Kompyuter ID: {installationId}", $"Подключено · ID компьютера: {installationId}");
+    public static string AgentServerNotJoined => L("Ulanmagan — server manzili, asosiy kompyuter ID va kodni kiriting.", "Не подключено — введите адрес сервера, ID основного компьютера и код.");
+    public static string AgentApiKeyUnreadable => L(
+        "Server kaliti boshqa foydalanuvchi hisobida saqlangan — agentni desktop ishlatadigan hisobdan ishga tushiring yoki qaytadan ulaning.",
+        "Ключ сервера сохранён под другой учётной записью — запустите агент от учётной записи, где работает программа, или подключитесь заново.");
+    public static string AgentJoinCodeHint => L("6 xonali kod, 10 daqiqa amal qiladi, bir martalik", "6-значный код, действует 10 минут, одноразовый");
+    public static string AgentJoining => L("Ulanmoqda…", "Подключение…");
+    public static string AgentServerUrlsHint => L(
+        "Server manzili o'zgargan bo'lsa (tarmoq manzili yoki domen) — yangi manzilni kiritib «Manzillarni saqlash»ni bosing: kalit o'sha qoladi, yangi ulanish kodi kerak emas.",
+        "Если адрес сервера изменился (сетевой адрес или домен) — введите новый адрес и нажмите «Сохранить адреса»: ключ остаётся, новый код подключения не нужен.");
+    public static string AgentServerUrlsChecking => L("Manzil tekshirilmoqda…", "Проверка адреса…");
+    public static string AgentServerUrlsSaved => L("Manzillar saqlandi — agent yangi manzil bilan ishlayapti.", "Адреса сохранены — агент работает с новым адресом.");
+    public static string AgentTwoServers => L(
+        "Lokal va global manzil boshqa-boshqa serverga tegishli — saqlanmadi. Ikkalasi bitta server bo'lishi kerak.",
+        "Локальный и глобальный адреса принадлежат разным серверам — не сохранено. Оба должны вести на один сервер.");
+    public static string AgentServerIdMissing => L(
+        "Bu manzildagi server o'z kimligini qaytarmadi — eslab qolingan server bilan mos emas. Serverni yangilang yoki manzilni tekshiring.",
+        "Сервер по этому адресу не вернул свой идентификатор — не совпадает с запомненным сервером. Обновите сервер или проверьте адрес.");
+    public static string AgentSwitchServerConfirm => L(
+        "Shu serverga o'tilsinmi? Ulanish kaliti bekor bo'ladi — qaytadan ulanish (ulanish kodi) kerak.",
+        "Перейти на этот сервер? Ключ подключения будет отменён — понадобится подключиться заново (код подключения).");
+    public static string AgentServerSwitched => L(
+        "Boshqa serverga o'tildi — ulanish kaliti bekor qilindi. Asosiy kompyuterdan yangi ulanish kodi oling va qaytadan ulaning.",
+        "Выполнен переход на другой сервер — ключ подключения отменён. Получите новый код подключения на основном компьютере и подключитесь заново.");
+    public static string AgentServerUrlsSavedNot => L("Saqlanmadi — manzillar o'zgarmadi.", "Не сохранено — адреса не изменились.");
+    public static string AgentLocalUrlFound(string url) => F($"Lokal manzil topildi va saqlandi: {url}", $"Локальный адрес найден и сохранён: {url}");
+    public static string AgentServerUrlsNotJoined => L("Avval ulaning — manzilni faqat ulangan agentda to'g'rilash mumkin.", "Сначала подключитесь — адрес можно исправить только у подключённого агента.");
+    public static string AgentSettingsTerminalHint => L(
+        "Terminal shu kompyuter tarmog'ida bo'lishi kerak. Xodim va yuz terminalning o'zida qo'shiladi — agent ularni o'qib bazaga va serverga yetkazadi.",
+        "Терминал должен быть в сети этого компьютера. Сотрудник и лицо добавляются на самом терминале — агент считывает их в базу и на сервер.");
+    public static string AgentTerminalPasswordKept => L("Saqlangan parol o'zgarmaydi (bo'sh qoldirilsa)", "Сохранённый пароль не меняется (если оставить пустым)");
+    public static string AgentTerminalBusy => L("Terminal bilan bog'lanilmoqda…", "Связь с терминалом…");
+    public static string AgentSettingsSaved => L("Saqlandi — agent yangi sozlama bilan ishlayapti.", "Сохранено — агент работает с новыми настройками.");
+
     /// <summary>`Server: ulangan · lokal · oxirgi 10:41 · Qorovul-1 (10:40)`</summary>
     public static string ServerStatus(Oylik.Data.Sync.ServerRoute route, DateTimeOffset? lastSync, string? device, DateTimeOffset? deviceSeen)
     {
@@ -530,7 +654,7 @@ public static partial class Strings
     public static string PairExpiresIn(TimeSpan left) => F($"Kod {left:mm\\:ss} dan keyin eskiradi", $"Код истечёт через {left:mm\\:ss}");
     public static string PairExpired => L("Kod eskirdi — oynani yopib, yangisini oling.", "Код истёк — закройте окно и получите новый.");
     public static string PairManual(string server) => F($"Server: {server}", $"Сервер: {server}");
-    public static string PairManualLocal(string server) => F($"Lokal: {server}", $"Локально: {server}");
+    public static string PairManualLocal(string server) => F($"Telefon uchun (lokal tarmoq): {server}", $"Для телефона (локальная сеть): {server}");
     public static string PairLocalhostWarning => L(
         "Diqqat: server manzili «localhost» — telefon unga ulana olmaydi. Sozlamalarda kompyuterning tarmoq manzilini (masalan http://192.168.1.10:5000) yoki internet manzilini kiriting.",
         "Внимание: адрес сервера «localhost» — телефон не сможет к нему подключиться. Укажите в настройках сетевой адрес компьютера (например http://192.168.1.10:5000) или интернет-адрес.");
@@ -664,9 +788,11 @@ public static partial class Strings
     // Xodimlar jadvali (5.4)
     public static string AddEmployee => L("+ Yangi xodim", "+ Новый сотрудник");
     public static string EmployeesKeyboardHint => L(
-        "Bosing yoki yozing — tahrir · Enter — pastga · Tab — o'ngga · Esc — bekor · Kunlik qo'lda — ko'k kursiv",
-        "Нажмите или начните печатать — правка · Enter — вниз · Tab — вправо · Esc — отмена · ставка вручную — синий курсив");
-    public static string DeleteEmployeeTip => L("Faqat birorta oyda qatori bo'lmasa", "Только если у сотрудника нет строк в месяцах");
+        "Bosing yoki yozing — tahrir · Enter — pastga · Tab — o'ngga · Esc — bekor · Delete — o'chirish · Kunlik qo'lda — ko'k kursiv",
+        "Нажмите или начните печатать — правка · Enter — вниз · Tab — вправо · Esc — отмена · Delete — удалить · ставка вручную — синий курсив");
+    public static string DeleteEmployeeTip => L(
+        "O'chirish (oylik, avans va davomat tarixi yo'q). Tarixi bo'lsa — faqat nofaol qilish mumkin",
+        "Удалить (нет истории зарплаты, авансов и посещаемости). Если история есть — только сделать неактивным");
 
     // ---------- 2.2: Ish jadvali va soatbay hisob (4.3, 5.10) ----------
 
@@ -808,7 +934,7 @@ public static partial class Strings
     public static string MinutesShort => L("daq", "мин");
     public static string LateList => L("Kechikmoqda", "Опаздывают");
     /// <summary>Bugun panelidagi tor plitka uchun qisqa nom.</summary>
-    public static string LateTile => L("Kechikish", "Опоздание");
+    public static string LateTile => L("Kechikmoqda", "Опаздывают"); // smena boshlangan, hali kelmaganlar (BuildToday: ShiftState.Late)
     public static string AbsentList => L("Kelmadi", "Не пришли");
     public static string MenuDayOff => L("Dam (istisno)…", "Выходной (исключение)…");
     public static string MenuOtherTime => L("Boshqa vaqt…", "Другое время…");
@@ -844,8 +970,8 @@ public static partial class Strings
     // ---------- 5.11: hisob varaqasi (PDF) ----------
 
     public static string Payslip => L("Hisob varaqasi", "Расчётный листок");
-    public static string Payslips => L("Hisob varaqalari", "Расчётные листки");
-    public static string PayslipsTip => L("Barcha xodimlar (joriy tarmoq filtri bo'yicha) — bitta PDF va umumiy vedomost", "Все сотрудники (по текущему фильтру филиала) — один PDF и общая ведомость");
+    public static string SheetButton => L("Vedomost", "Ведомость");
+    public static string SheetTip => L("Umumiy ish haqi vedomosti — barcha xodimlar ro'yxati, imzo ustuni bilan (joriy tarmoq filtri bo'yicha)", "Общая ведомость по заработной плате — список всех сотрудников с графой для подписи (по текущему фильтру филиала)");
     public static string PayrollSheet => L("Ish haqi vedomosti", "Ведомость по заработной плате");
     public static string PdfDraftWatermark => L("DASTLABKI", "ЧЕРНОВИК");
     public static string PdfDraft => L("Dastlabki (oy ochiq)", "Предварительный (месяц открыт)");
@@ -882,12 +1008,13 @@ public static partial class Strings
     public static string PdfColDate => L("Sana", "Дата");
     public static string PdfColWeekDay => L("Kun", "Дн.");
     public static string PdfColPlan => L("Reja", "План");
-    public static string PdfColIn => L("Keldi", "Пришёл");
-    public static string PdfColOut => L("Ketdi", "Ушёл");
     public static string PdfColWorked => L("Ishlangan", "Отработано");
     public static string PdfColLate => L("Kechikish", "Опоздание");
     public static string PdfColEarly => L("Erta ketish", "Ранний уход");
-    public static string PdfColOvertime => L("Ortiqcha", "Сверхур.");
+    public static string PdfColOvertime => L("Qo'shimcha", "Сверхур.");
+    public static string PdfColInOut => L("Keldi–ketdi", "Приход–уход");
+    public static string PdfColEntries => L("Kirish-chiqish", "Входов");
+    public static string PdfColOutside => L("Tashqarida", "Вне работы");
     public static string PdfColPay => L("Summa", "Сумма");
     public static string PdfColNote => L("Izoh", "Примечание");
     public static string PdfDayOff => L("dam", "вых.");
@@ -915,6 +1042,10 @@ public static partial class Strings
     public static string PdfDailyExplanation(long rate, decimal days, long total) => F(
         $"{Nb(rate)} × {NumberText.Days(days)} kun = {Nb(total)}",
         $"{Nb(rate)} × {NumberText.Days(days)} дн. = {Nb(total)}");
+    /// <summary>Kunbay: kunlik summalar yig'indisi hisobdagi Jamidan farq qilsa (kunlar qo'lda boshqacha kiritilgan).</summary>
+    public static string PdfDailyMismatch(int days, long sum, decimal daysWorked) => F(
+        $"Davomat bo'yicha: {days} kun · {Nb(sum)} so'm; hisobda: {NumberText.Days(daysWorked)} kun",
+        $"По посещаемости: {days} дн. · {Nb(sum)} сум; в расчёте: {NumberText.Days(daysWorked)} дн.");
     public static string PdfRemainderExplanation(long total, long advances, long remainder) => F(
         $"{Nb(total)} − avanslar {Nb(advances)} = {Nb(remainder)}",
         $"{Nb(total)} − авансы {Nb(advances)} = {Nb(remainder)}");
@@ -992,9 +1123,8 @@ public static partial class Strings
         {
             DomainError.PeriodClosed => F($"{MonthArg(0)} yopilgan — o'zgartirib bo'lmaydi.", $"{MonthArg(0)} закрыт — изменения невозможны."),
             DomainError.PeriodExists => F($"{MonthArg(0)} allaqachon mavjud.", $"{MonthArg(0)} уже существует."),
-            DomainError.NextPeriodClosed when ex.Args.Count > 1 => F(
-                $"{MonthArg(0)} yopilgan — {MonthArg(1)}ni qayta ochib bo'lmaydi.",
-                $"{MonthArg(0)} закрыт — {MonthArg(1)} открыть заново нельзя."),
+            DomainError.OpenPeriodExists => F($"Avval ochiq oyni yoping — {MonthArg(0)}.", $"Сначала закройте открытый месяц — {MonthArg(0)}."),
+            DomainError.PreviousPeriodOpen => F($"Avval oldingi oyni yoping — {MonthArg(0)}.", $"Сначала закройте предыдущий месяц — {MonthArg(0)}."),
             DomainError.NextPeriodClosed => F($"{MonthArg(0)} yopilgan — avval uni qayta oching.", $"{MonthArg(0)} закрыт — сначала откройте его заново."),
             DomainError.InvalidDaysWorked => InvalidDays + ".",
             DomainError.InvalidAmount => L("Summa noto'g'ri — 0 dan katta bo'lishi kerak.", "Неверная сумма — должна быть больше 0."),

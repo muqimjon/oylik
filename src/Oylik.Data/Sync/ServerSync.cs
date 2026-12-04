@@ -30,8 +30,13 @@ public sealed class ServerSync(PayrollService service, Func<Func<Task>, Task>? r
         //    lokal o'zgarishlar (SyncHash) — butun ro'yxat emas, aks holda eskirgan zavod boshqasining o'zgarishini bosib
         //    ketadi; o'chirilganlar ham (tombstone → IsActive=false), qabul qilingach tozalanadi.
         EmployeesDirty = false;
-        var pendingEmployees = _service.EmployeesPendingPush();
-        var tombstones = await _service.GetEmployeeTombstonesAsync();
+        IReadOnlyList<(Employee Employee, string Hash)> pendingEmployees = [];
+        IReadOnlyList<EmployeeTombstone> tombstones = [];
+        await _runDb(async () => // bitta DbContext — UI saqlashlari bilan bir vaqtda o'qilmasin
+        {
+            pendingEmployees = _service.EmployeesPendingPush();
+            tombstones = await _service.GetEmployeeTombstonesAsync();
+        });
         if (pendingEmployees.Count > 0 || tombstones.Count > 0)
         {
             try

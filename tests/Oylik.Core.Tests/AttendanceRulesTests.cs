@@ -32,6 +32,39 @@ public class AttendanceRulesTests
         a.Issues.Should().BeEmpty();
     }
 
+    // ----- 5.11: kirish-chiqish soni va tashqarida jami (qo'shimcha hisob) -----
+
+    [Fact]
+    public void Payslip_one_pair_has_one_entry_and_nothing_outside()
+    {
+        var day = Analyze(null, In(At(12, 8)), Out(At(12, 17))).Day(new DateOnly(2026, 10, 12))!;
+        day.Entries.Should().Be(1);
+        day.OutsideMinutes.Should().Be(0);
+    }
+
+    [Fact]
+    public void Payslip_outside_is_the_sum_of_gaps_between_consecutive_pairs()
+    {
+        var day = Analyze(null,
+            In(At(12, 8)), Out(At(12, 12)),
+            In(At(12, 13)), Out(At(12, 15)),
+            In(At(12, 15, 30)), Out(At(12, 18))).Day(new DateOnly(2026, 10, 12))!;
+        day.Entries.Should().Be(3);
+        day.OutsideMinutes.Should().Be(90); // 12:00–13:00 + 15:00–15:30
+        day.Minutes.Should().Be(240 + 120 + 150, "A6 o'zgarmaydi");
+    }
+
+    [Fact]
+    public void Payslip_open_pair_counts_as_an_entry_but_not_in_outside()
+    {
+        var day = Analyze(At(12, 19), // hali ichkarida
+            In(At(12, 8)), Out(At(12, 12)),
+            In(At(12, 13)), Out(At(12, 17)),
+            In(At(12, 18))).Day(new DateOnly(2026, 10, 12))!;
+        day.Entries.Should().Be(3);
+        day.OutsideMinutes.Should().Be(60, "17:00–18:00 oraliq ochiq juftlikka — kirmaydi");
+    }
+
     [Fact]
     public void A5_night_shift_belongs_to_the_day_of_In()
     {

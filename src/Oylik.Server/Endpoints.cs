@@ -26,8 +26,9 @@ public static class Endpoints
 
     public static void Map(WebApplication app)
     {
-        app.MapGet(Api.Routes.Health, (TimeProvider clock) =>
-            new HealthResponse("ok", clock.GetUtcNow(), typeof(Endpoints).Assembly.GetName().Version?.ToString(3) ?? "0"));
+        app.MapGet(Api.Routes.Health, (TimeProvider clock, ServerInfo info, IOptions<ServerHostOptions> host) =>
+            new HealthResponse("ok", clock.GetUtcNow(), typeof(Endpoints).Assembly.GetName().Version?.ToString(3) ?? "0",
+                info.ServerId, host.Value.LanPort));
 
         app.MapPost(Api.Routes.Installations, RegisterInstallation);
         app.MapPost("/api/installations/{id:guid}/pairing-codes", CreatePairingCode).RequireCaller(CallerKind.Desktop);
@@ -37,20 +38,27 @@ public static class Endpoints
         app.MapGet(Api.Routes.Devices, ListDevices).RequireCaller(CallerKind.Desktop);
         app.MapPost("/api/devices/{id:guid}/deactivate", DeactivateDevice).RequireCaller(CallerKind.Desktop);
 
-        app.MapPut(Api.Routes.Employees, PutEmployees).RequireCaller(CallerKind.Desktop);
-        app.MapGet(Api.Routes.Employees, GetEmployees).RequireCaller(CallerKind.Any);
+        // Bosqich 5: agent kaliti — employees GET, PUT (faqat yangi tabel), events POST; qolganlari 403.
+        app.MapPut(Api.Routes.Employees, PutEmployees).RequireCaller(CallerKind.Desktop | CallerKind.Agent);
+        app.MapGet(Api.Routes.Employees, GetEmployees).RequireCaller(CallerKind.Any | CallerKind.Agent);
 
-        app.MapPost(Api.Routes.Events, PostEvents).RequireCaller(CallerKind.Any);
+        app.MapPost(Api.Routes.Events, PostEvents).RequireCaller(CallerKind.Any | CallerKind.Agent);
         app.MapPost("/api/attendance/events/{id:guid}/void", VoidEvent).RequireCaller(CallerKind.Any);
         app.MapGet(Api.Routes.Events, GetEvents).RequireCaller(CallerKind.Any);
+
+        TerminalEndpoints.Map(app);
     }
 
     private static IResult Problem(int status, string title) => Results.Problem(statusCode: status, title: title);
 
     // ---------- O'rnatma ----------
 
+    /// <summary>
+    /// Yangi o'rnatma. Tiklash: InstallationId serverda bor bo'lsa (desktop bazasi yo'qolgan) — ro'yxatdan o'tish kaliti bilan
+    /// shu o'rnatmaga YANGI desktop kaliti beriladi; nomi o'zgarmaydi, eski kalitlar bekor qilinmaydi (boshqa desktop bo'lishi mumkin).
+    /// </summary>
     private static async Task<IResult> RegisterInstallation(
-        RegisterInstallationRequest req, ServerDb db, IOptions<ServerOptions> options, TimeProvider clock)
+        RegisterInstallationRequest req, ServerDb db, IOptions<ServerOptions> options, TimeProvider clock, ILoggerFactory logs)
     {
         var expected = options.Value.RegistrationKey;
         if (string.IsNullOrEmpty(expected) || !Secrets.FixedTimeEquals(req.RegistrationKey ?? "", expected))
@@ -59,11 +67,25 @@ public static class Endpoints
             return Problem(StatusCodes.Status400BadRequest, "Nom noto'g'ri.");
 
         var id = req.InstallationId is { } given && given != Guid.Empty ? given : Guid.NewGuid();
-        if (await db.Installations.AnyAsync(i => i.Id == id))
-            return Problem(StatusCodes.Status409Conflict, "Bu o'rnatma serverda allaqachon ro'yxatdan o'tgan.");
-
         var apiKey = Secrets.NewToken();
         var now = clock.GetUtcNow();
+        if (await db.Installations.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id) is { } existing)
+        {
+            db.ApiKeys.Add(new ApiKey
+            {
+                Id = Guid.NewGuid(),
+                InstallationId = id,
+                KeyHash = Secrets.Hash(apiKey),
+                Name = existing.Name,
+                SiteIndex = 0, // asosiy mashina tiklanmoqda — tabel 1..
+                Kind = ClientKind.Desktop,
+                CreatedAt = now,
+            });
+            await db.SaveChangesAsync();
+            logs.CreateLogger("Oylik.Server.Installations").LogWarning("O'rnatma qayta kalitlandi: {InstallationId}", id);
+            return Results.Ok(new RegisterInstallationResponse(id, apiKey));
+        }
+
         db.Installations.Add(new Installation { Id = id, Name = req.Name.Trim(), CreatedAt = now });
         db.ApiKeys.Add(new ApiKey
         {
@@ -126,8 +148,14 @@ public static class Endpoints
             return Problem(StatusCodes.Status400BadRequest, "Kod noto'g'ri.");
 
         match.UsedAt = now;
-        installation.JoinCount++; // monoton: diapazon hech qachon qayta berilmaydi
-        var siteIndex = installation.JoinCount;
+        // Bosqich 5: agent xodim yaratmaydi (terminal raqamlari bilan import qiladi) — sayt/tabel diapazoni olmaydi (TabelBase 0).
+        var kind = req.Kind == ClientKind.Agent ? ClientKind.Agent : ClientKind.Desktop;
+        var siteIndex = 0;
+        if (kind == ClientKind.Desktop)
+        {
+            installation.JoinCount++; // monoton: diapazon hech qachon qayta berilmaydi
+            siteIndex = installation.JoinCount;
+        }
         var apiKey = Secrets.NewToken();
         db.ApiKeys.Add(new ApiKey
         {
@@ -136,11 +164,12 @@ public static class Endpoints
             KeyHash = Secrets.Hash(apiKey),
             Name = name,
             SiteIndex = siteIndex,
+            Kind = kind,
             CreatedAt = now,
         });
         await db.SaveChangesAsync();
         sync.Nudge(installation.Id, SyncTopic.Employees); // yangi zavod — umumiy ro'yxat (Bosqich 4)
-        return Results.Ok(new JoinInstallationResponse(installation.Id, apiKey, ApiKey.TabelBaseOf(siteIndex)));
+        return Results.Ok(new JoinInstallationResponse(installation.Id, apiKey, kind == ClientKind.Agent ? 0 : ApiKey.TabelBaseOf(siteIndex)));
     }
 
     private static async Task<IResult> CreatePairingCode(Guid id, HttpContext http, ServerDb db, TimeProvider clock)
@@ -248,7 +277,11 @@ public static class Endpoints
 
         var now = clock.GetUtcNow();
         var existing = await db.Employees.Where(e => e.InstallationId == caller.InstallationId).ToDictionaryAsync(e => e.EmployeeId);
-        int changed = 0;
+        // Bosqich 5 (reja-zanjir 6.3): agent faqat YANGI tabel yaratadi — mavjud Id yoki band tabel e'tiborsiz (skipped).
+        var usedTabels = caller.IsAgent
+            ? existing.Values.Where(e => e.TabelNo is not null).Select(e => e.TabelNo!).ToHashSet(StringComparer.Ordinal)
+            : null;
+        int changed = 0, skipped = 0;
         foreach (var dto in items)
         {
             var name = dto.FullName.Trim();
@@ -256,6 +289,11 @@ public static class Endpoints
             if (note?.Length > MaxNameLength) note = note[..MaxNameLength];
             var tabel = NormalizeTabelNo(dto.TabelNo);
 
+            if (usedTabels is not null && (existing.ContainsKey(dto.Id) || tabel is null || !usedTabels.Add(tabel)))
+            {
+                skipped++;
+                continue;
+            }
             if (!existing.Remove(dto.Id, out var snap))
             {
                 db.Employees.Add(new EmployeeSnapshot
@@ -289,7 +327,7 @@ public static class Endpoints
         await db.SaveChangesAsync();
         if (changed > 0)
             sync.Nudge(caller.InstallationId, SyncTopic.Employees);
-        return Results.Ok(new { changed });
+        return Results.Ok(new { changed, skipped }); // skipped — agent kaliti uchun e'tiborsiz qolganlar
     }
 
     /// <summary>`updatedSince` — shu vaqtdan (shu jumladan) keyin o'zgarganlar; berilmasa hammasi.</summary>
@@ -332,7 +370,10 @@ public static class Endpoints
         return ++counter.Value;
     }
 
-    /// <summary>Batch, Id bo'yicha idempotent. Telefon: DeviceId tokendan olinadi. Desktop: DeviceId = null.</summary>
+    /// <summary>
+    /// Batch, Id bo'yicha idempotent. Telefon: DeviceId tokendan olinadi. Desktop: DeviceId = null (qo'lda). Agent: voqeadagi
+    /// DeviceId (terminal) — Devices'da terminal qatori avtomatik (<see cref="TerminalDevices"/>).
+    /// </summary>
     private static async Task<IResult> PostEvents(List<AttendanceEventDto> items, HttpContext http, ServerDb db, TimeProvider clock, WriteGate gate, SyncNotifier sync)
     {
         var caller = Caller.Get(http);
@@ -356,6 +397,9 @@ public static class Endpoints
             var existing = (await db.Events.Where(e => ids.Contains(e.Id)).Select(e => e.Id).ToListAsync()).ToHashSet();
 
             var now = clock.GetUtcNow();
+            var (terminals, devicesChanged) = caller.IsAgent
+                ? await TerminalDevices.EnsureAsync(db, caller, items.Where(e => !existing.Contains(e.Id)).Select(e => e.DeviceId ?? Guid.Empty), now)
+                : ([], false);
             var accepted = new List<Guid>();
             var duplicate = new List<Guid>();
             long lastSeq = 0;
@@ -375,12 +419,16 @@ public static class Endpoints
                     EmployeeId = dto.EmployeeId,
                     Type = dto.Type,
                     OccurredAt = dto.OccurredAt,
-                    DeviceId = caller.DeviceId,
+                    DeviceId = caller.IsAgent
+                        ? dto.DeviceId is { } terminal && terminals.Contains(terminal) ? terminal : null
+                        : caller.DeviceId,
                     ReceivedAt = now,
                 });
                 accepted.Add(dto.Id);
             }
             await db.SaveChangesAsync();
+            if (devicesChanged)
+                sync.Nudge(caller.InstallationId, SyncTopic.Devices); // desktop voqeadan oldin qurilma nomini oladi
             if (accepted.Count > 0)
                 sync.Nudge(caller.InstallationId, SyncTopic.Events, lastSeq);
             return Results.Ok(new PostEventsResponse(accepted, duplicate));

@@ -151,7 +151,8 @@ public sealed partial class PayrollService
     /// Bosqich 3: shu mashina mavjud o'rnatmaga ulandi (join). O'rnatma Id, kalit (shifrlangan), tabel diapazoni saqlanadi;
     /// kursorlar boshidan — yangi o'rnatma oqimi.
     /// </summary>
-    public Task SaveJoinedInstallationAsync(string? localUrl, string? globalUrl, Guid installationId, string protectedApiKey, int tabelBase) =>
+    public Task SaveJoinedInstallationAsync(string? localUrl, string? globalUrl, Guid installationId, string protectedApiKey, int tabelBase,
+        Guid? serverId = null) =>
         RunAsync(e =>
         {
             LogAddresses(e, localUrl, globalUrl);
@@ -164,6 +165,11 @@ public sealed partial class PayrollService
             Settings.InstallationId = installationId;
             Settings.ApiKey = protectedApiKey;
             Settings.TabelBase = tabelBase;
+            if (serverId is not null && Settings.ServerId != serverId)
+            {
+                LogServerId(e, serverId);
+                Settings.ServerId = serverId;
+            }
             Settings.LastEventSeq = 0;
             Settings.LastSyncAt = null;
             Settings.EmployeesSyncedAt = null;

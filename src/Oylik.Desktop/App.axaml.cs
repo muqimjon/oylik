@@ -66,6 +66,7 @@ public partial class App : Application
                     await SeedAsync(main, args[si + 1]);
                     await SeedSchedulesAsync(main);
                     await SeedAttendanceAsync(main);
+                    SeedTerminal(main);
                 }
                 if (SnapshotArgs(desktop.Args) is { } snapshot)
                     await TakeSnapshotsAsync(desktop, window, main, snapshot);
@@ -338,6 +339,22 @@ public partial class App : Application
     }
 
     /// <summary>
+    /// Bosqich 5 demo: ikki zavod terminali (agent holati serverdan kelgandek) — birinchi xodimlarning yuzi bor, 2-zavod aloqasiz.
+    /// </summary>
+    private static void SeedTerminal(MainWindowViewModel main)
+    {
+        var tabels = main.Service.Employees.Where(e => e.TabelNo > 0).Select(e => e.TabelNo).OrderBy(t => t).ToList();
+        var now = main.Service.Clock.GetUtcNow();
+        main.Terminal.Apply(
+        [
+            new Oylik.Contracts.TerminalStatusDto(true, "DS-DEMO-0001", "192.168.1.64", "DS-K1T343MX", null, now, tabels.Count,
+                tabels.Take(Math.Max(1, tabels.Count * 2 / 3)).ToList(), "1-zavod", "0.5.0", now, Guid.NewGuid()),
+            new Oylik.Contracts.TerminalStatusDto(false, "DS-DEMO-0002", "192.168.2.64", "DS-K1T343MX", "Terminal javob bermadi",
+                now.AddMinutes(-7), 3, [], "2-zavod", "0.5.0", now.AddMinutes(-1), Guid.NewGuid()),
+        ]);
+    }
+
+    /// <summary>
     /// 2.2 demo: bir nechta xodim «Jadval bo'yicha» (joriy oy boshidan). Гайрат — sutkalik 1/1 (ortiqcha × 1,5; Sentyabr qarzi bor),
     /// Фаррух, Сардор, Бахтиёр — kunduzgi, Ботир — 12 soat 2/2. Sababli kun, Dam istisnosi va bugungi «Boshqa vaqt».
     /// </summary>
@@ -375,7 +392,8 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Demo davomat: joriy oyning 1-sanasidan «hozir»gacha (TimeProvider — --now bilan simulyatsiya), "Qorovul-1" telefonidan.
+    /// Demo davomat: joriy oyning 1-sanasidan «hozir»gacha (TimeProvider — --now bilan simulyatsiya), Face ID terminalidan;
+    /// faqat bitta kun (8-sana, yakshanba bo'lsa 9-sana) — terminal ishlamagan, qorovul "Qorovul-1" telefonidan belgilagan.
     /// Kunbay xodimlar — yakshanbasiz; jadval bo'yicha xodimlar — o'z smenasi bo'yicha (ba'zan kech kelish va ortiqcha ish).
     /// Bugun: kimdir kechikmoqda, kimdir kelmadi. Bitta ochiq juftlik va bitta yetim Ketdi (Tasdiqlash kerak). Faqat voqealar bo'lmasa.
     /// </summary>
@@ -388,7 +406,11 @@ public partial class App : Application
         var zone = service.LocalZone;
         var now = service.Clock.GetLocalNow();
         var today = service.Today;
-        var device = new Device { Id = Guid.NewGuid(), Name = "Qorovul-1", PairedAt = now.AddDays(-12), LastSeenAt = now.AddMinutes(-1) };
+        var terminal = new Device { Id = Guid.NewGuid(), Name = "Terminal DS-K1T343MX · DS-DEMO-0001", PairedAt = now.AddDays(-40), LastSeenAt = now.AddMinutes(-1) };
+        var phone = new Device { Id = Guid.NewGuid(), Name = "Qorovul-1", PairedAt = now.AddDays(-12) };
+        var phoneDay = new DateOnly(today.Year, today.Month, 8);
+        if (phoneDay.DayOfWeek == DayOfWeek.Sunday)
+            phoneDay = phoneDay.AddDays(1);
         var events = new List<AttendanceEvent>();
 
         DateTimeOffset At(DateOnly d, int minutes)
@@ -399,7 +421,10 @@ public partial class App : Application
         void Add(Employee e, AttendanceEventType type, DateTimeOffset at)
         {
             if (at <= now)
-                events.Add(new() { EmployeeId = e.Id, Type = type, OccurredAt = at, DeviceId = device.Id, ReceivedAt = at.AddSeconds(rnd.Next(2, 40)) });
+            {
+                var source = AttendanceRules.LocalDate(at, zone) == phoneDay ? phone : terminal;
+                events.Add(new() { EmployeeId = e.Id, Type = type, OccurredAt = at, DeviceId = source.Id, ReceivedAt = at.AddSeconds(rnd.Next(2, 40)) });
+            }
         }
 
         var employees = service.Employees.Where(e => e.IsActive).ToList();
@@ -471,7 +496,8 @@ public partial class App : Application
         }
 
         await service.ApplyServerEventsAsync(events, 0);
-        await service.ReplaceDevicesAsync([device]);
+        phone.LastSeenAt = events.Where(x => x.DeviceId == phone.Id).Select(x => (DateTimeOffset?)x.OccurredAt).Max() ?? phone.PairedAt;
+        await service.ReplaceDevicesAsync([terminal, phone]);
 
         // Bitta qo'lda tuzatish (hisob varaqasida «*» bilan) va Гайрат'ga oktabr avansi
         if (employees.FirstOrDefault(e => e.FullName == "Гайрат") is { } gayrat

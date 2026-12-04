@@ -100,7 +100,8 @@ public sealed class SyncScheduler
             _timer.Tick += (_, _) => Run(force: false);
         }
         if (!_timer.IsRunning) _timer.Start();
-        if (kick) Run(force: false);
+        // Ishga tushish / resume — eski backoff'ni kutmasdan darhol saqlangan kalit bilan ulanadi (ulanmasa backoff davom etadi).
+        if (kick) Run(force: true);
     }
 
     public void Stop() => _timer?.Stop();

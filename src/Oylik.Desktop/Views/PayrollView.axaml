@@ -58,20 +58,17 @@
 
       <StackPanel Orientation="Horizontal" Spacing="8">
         <!-- Bosqich 1: tahrir tugmalari faqat tahrir ruxsati bo'lsa (Rahbar — faqat ko'rish) -->
-        <Button Content="{r:T NewPeriod}" Command="{Binding NewPeriodCommand}" Height="40" IsVisible="{Binding Main.CanEdit}" />
         <Button Content="{r:T ImportExcel}" Command="{Binding ImportCommand}" Height="40" IsVisible="{Binding Main.CanEdit}" />
         <Button Content="{r:T ExportExcel}" Command="{Binding ExportCommand}" Height="40" IsVisible="{Binding HasPeriod}" />
         <!-- 5.11: barcha xodimlar (joriy tarmoq filtri) — bitta PDF + umumiy vedomost -->
-        <Button Content="{r:T Payslips}" Command="{Binding ShowPayslipsCommand}" Height="40" IsVisible="{Binding HasPeriod}" ToolTip.Tip="{r:T PayslipsTip}" />
+        <Button Content="{r:T SheetButton}" Command="{Binding ShowSheetCommand}" Height="40" IsVisible="{Binding HasPeriod}" ToolTip.Tip="{r:T SheetTip}" />
         <Button Content="{r:T CopyAll}" Command="{Binding CopyAllAttendanceCommand}" Height="40">
           <Button.IsVisible><MultiBinding Converter="{x:Static BoolConverters.And}"><Binding Path="HasAttendance" /><Binding Path="Main.CanEdit" /></MultiBinding></Button.IsVisible>
         </Button>
-        <Button Content="{r:T ClosePeriod}" Command="{Binding ClosePeriodCommand}" Height="40"
+        <!-- R5: bitta asosiy tugma — ochiq oy: «Oyni yopish»; yopiq oxirgi oy: «Yangi oy»; qayta ochish — Oylar ekranida -->
+        <Button x:Name="PeriodActionButton" Content="{Binding PeriodActionText}" Command="{Binding PeriodActionCommand}" Height="40"
                 Classes="Primary" Theme="{DynamicResource SolidButton}">
-          <Button.IsVisible><MultiBinding Converter="{x:Static BoolConverters.And}"><Binding Path="IsOpen" /><Binding Path="Main.CanEdit" /></MultiBinding></Button.IsVisible>
-        </Button>
-        <Button Content="{r:T ReopenPeriod}" Command="{Binding ReopenCommand}" Height="40">
-          <Button.IsVisible><MultiBinding Converter="{x:Static BoolConverters.And}"><Binding Path="IsClosed" /><Binding Path="Main.CanEdit" /></MultiBinding></Button.IsVisible>
+          <Button.IsVisible><MultiBinding Converter="{x:Static BoolConverters.And}"><Binding Path="HasPeriodAction" /><Binding Path="Main.CanEdit" /></MultiBinding></Button.IsVisible>
         </Button>
       </StackPanel>
     </WrapPanel>
@@ -196,14 +193,21 @@
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
             <DataGridTextColumn Header="{x:Static r:Strings.ColRemainder}" Binding="{Binding RemainderText}" IsReadOnly="True" Width="140" CellStyleClasses="num computed remainder" />
-            <DataGridTemplateColumn Width="44" IsReadOnly="True">
+            <DataGridTemplateColumn Width="76" IsReadOnly="True">
               <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate x:DataType="vm:PayrollRowViewModel">
-                  <Button Classes="link" Padding="4" HorizontalAlignment="Center" Command="{Binding EnrollFaceCommand}"
-                          IsVisible="{Binding TerminalEnabled}" ToolTip.Tip="{Binding FaceTip}">
-                    <PathIcon Width="15" Height="15" Foreground="{Binding FaceBrush}"
-                              Data="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z" />
-                  </Button>
+                  <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Center">
+                    <Button Classes="link" Padding="4" Command="{Binding EnrollFaceCommand}"
+                            IsVisible="{Binding TerminalEnabled}" ToolTip.Tip="{Binding FaceTip}">
+                      <PathIcon Width="15" Height="15" Foreground="{Binding FaceBrush}"
+                                Data="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z" />
+                    </Button>
+                    <!-- 5.11: shu xodimning hisob varaqasi (kontekst-menyudagi bilan bir xil oyna) -->
+                    <Button Classes="link payslip" Padding="4" Command="{Binding ShowPayslipCommand}" ToolTip.Tip="{r:T Payslip}">
+                      <PathIcon Width="14" Height="14" Foreground="{DynamicResource SubtleTextBrush}"
+                                Data="M13,9H18.5L13,3.5V9M6,2H14L20,8V20A2,2 0 0,1 18,22H6C4.89,22 4,21.1 4,20V4C4,2.89 4.89,2 6,2M15,18V16H6V18H15M18,14V12H6V14H18Z" />
+                    </Button>
+                  </StackPanel>
                 </DataTemplate>
               </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>

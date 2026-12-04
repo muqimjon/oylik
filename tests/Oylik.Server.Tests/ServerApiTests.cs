@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,7 +38,7 @@ public sealed class ServerApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Register_uses_given_installation_id_and_rejects_duplicates_and_wrong_key()
+    public async Task Register_uses_given_installation_id_and_rejects_wrong_key()
     {
         var client = _server.CreateClient();
         var id = Guid.NewGuid();
@@ -47,15 +48,50 @@ public sealed class ServerApiTests : IDisposable
         ok.InstallationId.Should().Be(id);
         ok.ApiKey.Should().HaveLength(43);
 
-        var again = await client.PostAsJsonAsync(Api.Routes.Installations, new RegisterInstallationRequest("Korxona", TestServer.RegistrationKey, id), Api.Json);
-        again.StatusCode.Should().Be(HttpStatusCode.Conflict);
-
         var wrong = await client.PostAsJsonAsync(Api.Routes.Installations, new RegisterInstallationRequest("Begona", "xato", Guid.NewGuid()), Api.Json);
         wrong.StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
         var generated = await Read<RegisterInstallationResponse>(await client.PostAsJsonAsync(Api.Routes.Installations,
             new RegisterInstallationRequest("Yangi", TestServer.RegistrationKey), Api.Json));
         generated.InstallationId.Should().NotBe(Guid.Empty).And.NotBe(id);
+    }
+
+    private HttpClient KeyClient(string apiKey)
+    {
+        var http = _server.CreateClient();
+        http.DefaultRequestHeaders.Add(Api.ApiKeyHeader, apiKey);
+        return http;
+    }
+
+    /// <summary>Tiklash: desktop bazasi yo'qoldi — mavjud InstallationId + ro'yxatdan o'tish kaliti → yangi desktop kaliti.</summary>
+    [Fact]
+    public async Task Register_with_existing_installation_id_and_valid_key_issues_a_new_key_and_keeps_old_ones()
+    {
+        var client = _server.CreateClient();
+        var id = Guid.NewGuid();
+        var first = await Read<RegisterInstallationResponse>(await client.PostAsJsonAsync(Api.Routes.Installations,
+            new RegisterInstallationRequest("Korxona", TestServer.RegistrationKey, id), Api.Json));
+
+        var again = await client.PostAsJsonAsync(Api.Routes.Installations,
+            new RegisterInstallationRequest("Boshqa nom", TestServer.RegistrationKey, id), Api.Json);
+        again.StatusCode.Should().Be(HttpStatusCode.OK);
+        var rekeyed = await Read<RegisterInstallationResponse>(again);
+        rekeyed.InstallationId.Should().Be(id);
+        rekeyed.ApiKey.Should().NotBe(first.ApiKey);
+
+        (await KeyClient(rekeyed.ApiKey).GetAsync(Api.Routes.Employees)).StatusCode.Should().Be(HttpStatusCode.OK, "yangi kalit ishlaydi");
+        (await KeyClient(first.ApiKey).GetAsync(Api.Routes.Employees)).StatusCode.Should().Be(HttpStatusCode.OK, "eski kalit bekor qilinmaydi");
+        (await KeyClient(rekeyed.ApiKey).GetAsync(Api.Routes.Devices)).StatusCode.Should().Be(HttpStatusCode.OK, "desktop kaliti");
+
+        using (var scope = _server.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ServerDb>();
+            (await db.Installations.SingleAsync(i => i.Id == id)).Name.Should().Be("Korxona", "nom o'zgarmaydi");
+            (await db.Installations.CountAsync(i => i.Id == id)).Should().Be(1);
+        }
+
+        var wrong = await client.PostAsJsonAsync(Api.Routes.Installations, new RegisterInstallationRequest("Korxona", "xato", id), Api.Json);
+        wrong.StatusCode.Should().Be(HttpStatusCode.Forbidden, "mavjud o'rnatmaga ham kalitsiz kirib bo'lmaydi");
     }
 
     [Fact]

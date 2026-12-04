@@ -28,6 +28,29 @@ public sealed record AttendanceDay(DateOnly Date, IReadOnlyList<AttendancePair> 
 
     public bool HasComplete => Pairs.Any(p => p.Status == PairStatus.Complete);
     public bool HasOpen => Pairs.Any(p => p.Status != PairStatus.Complete);
+
+    /// <summary>5.11 (qo'shimcha hisob, A1–A12 ni o'zgartirmaydi): shu ish kunidagi kirish-chiqishlar soni (ochiq In ham).</summary>
+    public int Entries => Pairs.Count;
+
+    /// <summary>
+    /// 5.11: tashqarida jami — shu ish kunidagi (A5) ketma-ket tugallangan juftliklar orasidagi vaqt (Out_i → In_{i+1});
+    /// ochiq juftlik oraliqqa kirmaydi. Vaqt A6 kabi daqiqagacha qirqiladi.
+    /// </summary>
+    public int OutsideMinutes
+    {
+        get
+        {
+            var ordered = Pairs.OrderBy(p => p.In.OccurredAt).ToList();
+            var total = 0;
+            for (var i = 0; i + 1 < ordered.Count; i++)
+            {
+                var (a, b) = (ordered[i], ordered[i + 1]);
+                if (a.Status == PairStatus.Complete && b.Status == PairStatus.Complete && a.Out is { } outAt)
+                    total += Math.Max(0, AttendanceRules.MinutesBetween(outAt.OccurredAt, b.In.OccurredAt));
+            }
+            return total;
+        }
+    }
 }
 
 public enum AttendanceIssueKind
@@ -218,13 +241,6 @@ public sealed class AttendanceEngine(TimeProvider clock)
         };
         Log(e.Id, "Added", null, Describe(employee, e), trimmed);
         return e;
-    }
-
-    /// <summary>Yuz terminalidan avtomatik yozilgan voqea (audit izi).</summary>
-    public void LogTerminal(AttendanceEvent e, Employee employee, string terminalName)
-    {
-        var comment = string.IsNullOrWhiteSpace(terminalName) ? "Yuz terminali" : $"Yuz terminali: {terminalName}";
-        Log(e.Id, "TerminalAdded", null, Describe(employee, e), comment);
     }
 
     public void Void(Employee? employee, AttendanceEvent e, string reason)

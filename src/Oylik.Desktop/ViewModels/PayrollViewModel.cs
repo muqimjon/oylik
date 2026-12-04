@@ -62,6 +62,8 @@ public sealed partial class PayrollViewModel(MainWindowViewModel main) : Observa
         OnPropertyChanged(nameof(IsGridReadOnly));
         OnPropertyChanged(nameof(MonthLabel));
         OnPropertyChanged(nameof(ClosedAtText));
+        OnPropertyChanged(nameof(HasPeriodAction));
+        OnPropertyChanged(nameof(PeriodActionText));
         PrevMonthCommand.NotifyCanExecuteChanged();
         NextMonthCommand.NotifyCanExecuteChanged();
     }
@@ -71,6 +73,7 @@ public sealed partial class PayrollViewModel(MainWindowViewModel main) : Observa
     /// <summary>Til almashdi: oy nomi, holat, qatorlardagi A9 maslahati — tanlangan oy/qator va scroll saqlanadi.</summary>
     public void RefreshTexts()
     {
+        OnPropertyChanged(nameof(PeriodActionText));
         OnPropertyChanged(nameof(MonthLabel));
         OnPropertyChanged(nameof(ClosedAtText));
         foreach (var row in Rows)
@@ -90,9 +93,9 @@ public sealed partial class PayrollViewModel(MainWindowViewModel main) : Observa
             Strings.PdfFileName(period.Key, row.Employee.FullName, row.Employee.TabelNo)));
     }
 
-    /// <summary>Barcha xodimlar (joriy tarmoq filtri bo'yicha) — har biri alohida sahifada + umumiy vedomost (imzo ustuni).</summary>
+    /// <summary>5.11: umumiy vedomost (barcha xodimlar, imzo ustuni) — joriy tarmoq filtri bo'yicha; xodim varaqalari — qatordan.</summary>
     [RelayCommand]
-    private async Task ShowPayslips()
+    private async Task ShowSheet()
     {
         if (Period is not { } period)
             return;
@@ -100,9 +103,8 @@ public sealed partial class PayrollViewModel(MainWindowViewModel main) : Observa
         if (lines.Count == 0)
             return;
         var branch = Main.BranchFilter.IsAll ? null : Main.SelectedBranchOption?.Label;
-        var slips = lines.Select(l => BuildPayslip(period, l)).ToList();
         var sheet = PayslipBuilder.Sheet(Service, period, lines, branch, Strings.PdfSheetMeasure);
-        await Main.Dialogs.ShowDialogAsync(new PayslipPreviewWindow(Strings.Payslips, slips, sheet, period.Key, Strings.PdfSheetFileName(period.Key, branch)));
+        await Main.Dialogs.ShowDialogAsync(new PayslipPreviewWindow(Strings.PayrollSheet, [], sheet, period.Key, Strings.PdfSheetFileName(period.Key, branch)));
     }
 
     public PayslipModel BuildPayslip(PayrollPeriod period, PayrollLine line) =>
@@ -117,14 +119,17 @@ public sealed partial class PayrollViewModel(MainWindowViewModel main) : Observa
         return Strings.ScheduleName(Service.FindSchedule(Service.ScheduleContextFor(employeeId).AssignmentOn(last)?.ScheduleId));
     }
 
-    /// <summary>Jami/Qoldiq qayta o'qiladi (Schedule qatorlari jonli hisoblanganda) — qatorlar qayta qurilmaydi.</summary>
     /// <summary>Terminaldan yuz holati o'zgarganda — qatorlardagi yuz ikonasini (rang/maslahat) yangilaydi.</summary>
     public void RefreshFaces()
     {
         foreach (var row in Rows)
-            row.Refresh();
+            row.RefreshFace();
     }
 
+    /// <summary>
+    /// Jami/Qoldiq qayta o'qiladi (Schedule qatorlari jonli hisoblanganda) — qatorlar qayta qurilmaydi. Tahrirdagi katak
+    /// buzilmaydi (<see cref="GridRowViewModel"/>): u tahrir tugagach yangilanadi.
+    /// </summary>
     public void RefreshTotals()
     {
         foreach (var row in Rows)
@@ -236,7 +241,6 @@ public sealed partial class PayrollViewModel(MainWindowViewModel main) : Observa
         }
         row.Refresh();
         RefreshSummary();
-        _ = Main.FaceTerminal.PushEmployeeAsync(row.Employee); // ism/holat o'zgarsa terminalga ham, best-effort
     }
 
     // ---------- Oy navigatsiyasi ----------
@@ -260,10 +264,35 @@ public sealed partial class PayrollViewModel(MainWindowViewModel main) : Observa
 
     // ---------- Oy amallari ----------
 
+    /// <summary>R5: ko'rilayotgan oy yopiq va eng oxirgisi — yangi oy ochish mumkin (boshqa ochiq oy ham yo'q).</summary>
+    private bool IsLatestClosed => Period is { IsClosed: true } p && Service.Periods.All(x => x.Key <= p.Key);
+
+    /// <summary>
+    /// Yuqori paneldagi yagona asosiy tugma: ochiq oy — yopish (R6); yopiq oxirgi oy — yangi oy (R5); yopiq, oxirgisi emas —
+    /// qayta ochish (R8, zanjir tasdig'i bilan).
+    /// </summary>
+    public bool HasPeriodAction => Period is not null;
+
+    public string PeriodActionText => IsOpen ? Strings.ClosePeriod : IsLatestClosed ? Strings.NewPeriod : Strings.ReopenPeriod;
+
+    [RelayCommand]
+    private Task PeriodAction() => IsOpen ? ClosePeriod() : IsLatestClosed ? NewPeriod() : ReopenPeriod();
+
+    /// <summary>R8: shu oyda qoladi — oy ochiq, tahrirlanadi, tugma «Oyni yopish»ga aylanadi.</summary>
+    private async Task ReopenPeriod()
+    {
+        if (Period is not { IsClosed: true } period)
+            return;
+        if (await Main.ReopenPeriodAsync(period))
+            Load(); // SelectedKey o'zgarmagan — shu oyda qoladi
+    }
+
     [RelayCommand]
     private async Task NewPeriod()
     {
         if (!Main.Demand(Access.Edit))
+            return;
+        if (!Main.EnsureNoOpenPeriod())
             return;
         var key = Service.NextPeriodKey();
         if (!await Main.Dialogs.ConfirmAsync(Strings.ConfirmNewPeriod(Strings.Month(key))))
@@ -276,7 +305,7 @@ public sealed partial class PayrollViewModel(MainWindowViewModel main) : Observa
         }
     }
 
-    [RelayCommand]
+    /// <summary>R6 (tasdiq, qarzdorlar) — <see cref="PeriodAction"/> orqali.</summary>
     private async Task ClosePeriod()
     {
         if (!Main.Demand(Access.Edit))
@@ -291,22 +320,6 @@ public sealed partial class PayrollViewModel(MainWindowViewModel main) : Observa
         if (await Main.RunAsync(() => Service.ClosePeriodAsync(period)))
         {
             Main.RefreshBackupText();
-            RaisePeriodState();
-            BuildRows();
-        }
-    }
-
-    [RelayCommand]
-    private async Task Reopen()
-    {
-        if (!Main.Demand(Access.Edit))
-            return;
-        if (Period is not { IsClosed: true } period)
-            return;
-        if (!await Main.Dialogs.ConfirmAsync(Strings.ConfirmReopen(Strings.Month(period.Key)), Strings.ReopenPeriod, Strings.Cancel))
-            return;
-        if (await Main.RunAsync(() => Service.ReopenPeriodAsync(period)))
-        {
             RaisePeriodState();
             BuildRows();
         }
@@ -367,8 +380,8 @@ public sealed partial class PayrollViewModel(MainWindowViewModel main) : Observa
             var emp = vm.CreatedLine.Employee ?? Service.Employees.FirstOrDefault(e => e.Id == vm.CreatedLine.EmployeeId);
             if (emp is not null)
             {
-                await Main.FaceTerminal.PushEmployeeAsync(emp);   // terminalga ID+ism
-                if (Main.FaceTerminal.IsEnabled)
+                // terminalga ID+ism — agent serverdan oladi (Bosqich 5)
+                if (Main.Terminal.IsEnabled)
                     await FaceEnroll.RunAsync(Main, emp);         // yuz qo'shishni taklif qiladi (rasm yoki terminalda olish)
             }
         }
@@ -380,6 +393,7 @@ public sealed partial class PayrollViewModel(MainWindowViewModel main) : Observa
         row ??= SelectedRow;
         if (row is null)
             return;
+        SelectedRow = row; // Avans katagiga bosish DataGrid'ga yetmaydi (oyna ochiladi) — qator shu yerda tanlanadi
         var vm = new AdvancesViewModel(Main, row.Period, row.Line, row.Employee);
         await Main.Dialogs.ShowDialogAsync(new AdvancesWindow { DataContext = vm });
         row.Refresh();

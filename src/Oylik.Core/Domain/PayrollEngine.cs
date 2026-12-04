@@ -2,6 +2,9 @@ namespace Oylik.Core.Domain;
 
 public sealed record CloseResult(PayrollPeriod? NextPeriod, bool NextPeriodCreated, IReadOnlyList<Advance> CarriedDebts);
 
+/// <summary>R8: qayta ochilgan oylar (eng yangisidan) va keyingi oylardan olib tashlangan «qarz» yozuvlari.</summary>
+public sealed record ReopenResult(IReadOnlyList<PayrollPeriod> Reopened, IReadOnlyList<Advance> RemovedAdvances);
+
 /// <summary>
 /// 4.1 hisob qoidalari (R1–R10). Saqlashni bilmaydi: entity'larni o'zgartiradi va audit yozuvlarini
 /// <see cref="Audit"/> ga yig'adi — chaqiruvchi ularni saqlaydi.
@@ -28,11 +31,20 @@ public sealed partial class PayrollEngine(AppSettings settings, TimeProvider clo
         return keys.Max().Next();
     }
 
+    /// <summary>R5: yangi oy faqat barcha mavjud oylar yopiq bo'lsa ochiladi.</summary>
     public PayrollPeriod CreatePeriod(MonthKey key, IEnumerable<Employee> employees, IEnumerable<PayrollPeriod> existing)
     {
-        if (existing.Any(p => p.Key == key))
+        var periods = existing as IReadOnlyCollection<PayrollPeriod> ?? existing.ToList();
+        if (periods.Any(p => p.Key == key))
             throw new DomainException(DomainError.PeriodExists, $"{key.DisplayName} allaqachon mavjud.", key);
+        if (periods.Where(p => !p.IsClosed).OrderBy(p => p.Key).FirstOrDefault() is { } open)
+            throw new DomainException(DomainError.OpenPeriodExists, $"Avval ochiq oyni yoping — {open.Key.DisplayName}.", open.Key);
+        return NewPeriod(key, employees);
+    }
 
+    /// <summary>Oy yaratish (guard'siz): R6.2 — yopilayotgan oy qarzdorlari uchun keyingi oy.</summary>
+    private PayrollPeriod NewPeriod(MonthKey key, IEnumerable<Employee> employees)
+    {
         var period = new PayrollPeriod { Year = key.Year, Month = key.Month };
         foreach (var employee in employees.Where(e => e.IsActive))
             period.Lines.Add(NewLine(period, employee));
@@ -58,9 +70,12 @@ public sealed partial class PayrollEngine(AppSettings settings, TimeProvider clo
     /// <param name="period">Yopilayotgan oy.</param>
     /// <param name="next">Keyingi oy, agar mavjud bo'lsa.</param>
     /// <param name="employees">Barcha xodimlar (nofaollar ham) — keyingi oyda qator yaratish uchun.</param>
-    public CloseResult Close(PayrollPeriod period, PayrollPeriod? next, IEnumerable<Employee> employees)
+    /// <param name="periods">Barcha mavjud oylar — R6.5 tartib tekshiruvi (oldingi oy ochiq bo'lsa rad).</param>
+    public CloseResult Close(PayrollPeriod period, PayrollPeriod? next, IEnumerable<Employee> employees, IEnumerable<PayrollPeriod>? periods = null)
     {
         period.EnsureOpen();
+        if (periods is not null)
+            EnsureNoPreviousOpen(period, periods);
         if (next is not null && next.Key != period.Key.Next())
             throw new ArgumentException("Keyingi oy noto'g'ri berilgan.", nameof(next));
         if (next is { IsClosed: true })
@@ -79,7 +94,7 @@ public sealed partial class PayrollEngine(AppSettings settings, TimeProvider clo
 
         if (debtors.Count > 0 && next is null)
         {
-            next = CreatePeriod(period.Key.Next(), employeeList, [period]);
+            next = NewPeriod(period.Key.Next(), employeeList); // R6.2: guard'siz (yopilayotgan oydan keyingi)
             created = true;
         }
 
@@ -137,34 +152,53 @@ public sealed partial class PayrollEngine(AppSettings settings, TimeProvider clo
 
     // ---------- Qayta ochish (R8) ----------
 
-    public IReadOnlyList<Advance> Reopen(PayrollPeriod period, PayrollPeriod? next)
+    /// <summary>R6.5: shu oydan oldingi eng eski ochiq oy bo'lsa — rad («Avval oldingi oyni yoping»).</summary>
+    public static void EnsureNoPreviousOpen(PayrollPeriod period, IEnumerable<PayrollPeriod> periods)
     {
-        if (!period.IsClosed)
-            return [];
-        if (next is { IsClosed: true })
-            throw new DomainException(DomainError.NextPeriodClosed,
-                $"{next.Key.DisplayName} yopilgan — {period.Key.Name}ni qayta ochib bo'lmaydi.", next.Key, period.Key);
+        if (periods.Where(p => !p.IsClosed && p.Key < period.Key).OrderBy(p => p.Key).FirstOrDefault() is { } open)
+            throw new DomainException(DomainError.PreviousPeriodOpen, $"Avval oldingi oyni yoping — {open.Key.DisplayName}", open.Key);
+    }
 
+    /// <summary>R8 zanjiri: shu yopiq oy va undan keyingi barcha yopiq oylar (tartibda). Oy ochiq bo'lsa — bo'sh.</summary>
+    public static IReadOnlyList<PayrollPeriod> ReopenChain(PayrollPeriod period, IEnumerable<PayrollPeriod> periods) =>
+        !period.IsClosed
+            ? []
+            : periods.Where(p => p.IsClosed && p.Key >= period.Key).OrderBy(p => p.Key).ToList();
+
+    /// <summary>
+    /// R8: shu oy va undan keyingi barcha yopiq oylar qayta ochiladi — eng yangisidan boshlab. Har biri manba bo'lgan
+    /// CarryOverDebt yozuvlari keyingi oydan olib tashlanadi; audit har oy uchun.
+    /// </summary>
+    public ReopenResult Reopen(PayrollPeriod period, IEnumerable<PayrollPeriod> periods)
+    {
+        var all = periods as IReadOnlyCollection<PayrollPeriod> ?? periods.ToList();
+        var chain = ReopenChain(period, all);
         var removed = new List<Advance>();
-        if (next is not null)
+        var reopened = new List<PayrollPeriod>();
+        foreach (var p in chain.Reverse())
         {
-            foreach (var line in next.Lines)
+            var next = all.FirstOrDefault(x => x.Key == p.Key.Next());
+            if (next is not null)
             {
-                var own = line.Advances
-                    .Where(a => a.Kind == AdvanceKind.CarryOverDebt && a.SourcePeriodId == period.Id)
-                    .ToList();
-                foreach (var advance in own)
+                foreach (var line in next.Lines)
                 {
-                    line.Advances.Remove(advance);
-                    removed.Add(advance);
+                    var own = line.Advances
+                        .Where(a => a.Kind == AdvanceKind.CarryOverDebt && a.SourcePeriodId == p.Id)
+                        .ToList();
+                    foreach (var advance in own)
+                    {
+                        line.Advances.Remove(advance);
+                        removed.Add(advance);
+                    }
                 }
             }
-        }
 
-        period.Status = PeriodStatus.Open;
-        period.ClosedAt = null;
-        Log("PayrollPeriod", period.Id, "Status", "Closed", "Open", $"{period.Key.DisplayName} qayta ochildi");
-        return removed;
+            p.Status = PeriodStatus.Open;
+            p.ClosedAt = null;
+            Log("PayrollPeriod", p.Id, "Status", "Closed", "Open", $"{p.Key.DisplayName} qayta ochildi");
+            reopened.Add(p);
+        }
+        return new ReopenResult(reopened, removed);
     }
 
     // ---------- Qatorni tahrirlash (R1, R7, R9) ----------
@@ -295,6 +329,14 @@ public sealed partial class PayrollEngine(AppSettings settings, TimeProvider clo
     }
 
     public static bool CanRemoveLine(PayrollLine line) => line.DaysWorked == 0 && line.Advances.Count == 0;
+
+    /// <summary>
+    /// 5.4: xodimning tarixi bor (o'chirib bo'lmaydi — faqat nofaol): yopiq oyda qatori bor, yoki biror qatorida kun / ishlangan
+    /// soat / avans bor, yoki davomat voqeasi bor. Tarixsiz xodim o'chiriladi (ochiq oylardagi bo'sh qatorlari bilan).
+    /// </summary>
+    public static bool EmployeeHasHistory(IEnumerable<PayrollPeriod> periods, Guid employeeId, bool hasAttendance) =>
+        hasAttendance || periods.Any(p => p.FindLine(employeeId) is { } line
+                                          && (p.IsClosed || line.DaysWorked > 0 || line.WorkedMinutes > 0 || line.Advances.Count > 0));
 
     // ---------- Xodimlar ----------
 

@@ -158,14 +158,15 @@ Oylik.sln
 - **R2.** `Total = round(DaysWorked × DailyRate)`.
 - **R3.** `AdvanceTotal = Σ Advance.Amount` (Cash + CarryOverDebt).
 - **R4.** `Remainder = Total − AdvanceTotal`. Manfiy bo'lishi mumkin (qarz).
-- **R5.** Yangi oy: eng oxirgi oydan keyingi (yoki tanlangan) yil/oy. Barcha `IsActive` xodimlar uchun qator; MonthlySalary/DailyRate xodim kartasidan nusxa; DaysWorked = 0; avanslar bo'sh (oldingi oy yopilganda tushgan CarryOverDebt bundan mustasno).
+- **R5.** Yangi oy: eng oxirgi oydan keyingi (yoki tanlangan) yil/oy. Barcha `IsActive` xodimlar uchun qator; MonthlySalary/DailyRate xodim kartasidan nusxa; DaysWorked = 0; avanslar bo'sh (oldingi oy yopilganda tushgan CarryOverDebt bundan mustasno). Yangi oy faqat barcha mavjud oylar yopiq bo'lsa ochiladi (mijoz talabi, 2026-12-02).
 - **R6.** Oyni yopish (`Close`):
   1. Status = Closed, ClosedAt = hozir. Yopishdan oldin avtomatik backup.
   2. Har qator uchun `Remainder < 0` bo'lsa: keyingi oy yo'q bo'lsa yaratiladi (R5); keyingi oyda shu xodim qatori yo'q bo'lsa (nofaol bo'lsa ham) yaratiladi; `Advance { Kind = CarryOverDebt, Amount = −Remainder, Date = keyingi oyning 1-sanasi, Note = "<Oy nomi> qarzi", SourcePeriodId = yopilayotgan oy }` qo'shiladi.
   3. **Idempotent:** shu `SourcePeriodId` + xodim uchun yozuv bor bo'lsa — summasi yangilanadi, ikkinchisi yaratilmaydi.
   4. `Remainder ≥ 0` → hech narsa (to'langan).
+  5. **Tartib:** oldingi oy ochiq bo'lsa yopish rad etiladi (`PreviousPeriodOpen`: «Avval oldingi oyni yoping — <Oy>») — qarz faqat ochiq keyingi oyga ko'chadi.
 - **R7.** Yopiq oy — faqat o'qish: DaysWorked, DailyRate, MonthlySalary, avanslar o'zgarmaydi.
-- **R8.** Qayta ochish (`Reopen`): faqat keyingi oy `Closed` bo'lmasa. Shu oy manba bo'lgan CarryOverDebt yozuvlari keyingi oydan o'chiriladi; Status = Open. Qayta yopilganda R6 qaytadan ishlaydi. Audit yoziladi.
+- **R8.** Qayta ochish (`Reopen`): istalgan yopiq oy qayta ochiladi; undan keyingi barcha yopiq oylar ham (eng yangisidan boshlab) qayta ochiladi — zanjir buzilmasin (mijoz talabi, 2026-12-03; tasdiqda ro'yxat ko'rsatiladi). Har bir qayta ochilgan oy manba bo'lgan CarryOverDebt yozuvlari keyingi oydan o'chiriladi; Status = Open; Schedule qatorlari H10 bo'yicha qayta hisoblanadi. Qayta yopish tartib bilan (R6.5), har yopishda R6 qaytadan ishlaydi. Audit har oy uchun yoziladi.
 - **R9.** Ochiq oyda qatorda Oklad/Kunlik o'zgartirilsa → shu oy nusxasi **va** xodim kartasidagi joriy qiymat ikkalasi yangilanadi (keyingi oylar uchun). Yopiq oylar o'zgarmaydi.
 - **R10.** Qatorni oydan olib tashlash: faqat `DaysWorked = 0` va avans yo'q bo'lsa; aks holda taqiqlanadi.
 - **R11.** Qisqa kiritish (`ShortInputEnabled`, sozlamada o'chiriladi): Oklad katagida qiymat < 1 000 → × 1 000 000 (`6` → 6 000 000, `6,5` → 6 500 000); Kunlik va Avans katagida qiymat < 10 000 → × 1 000 (`200` → 200 000, `1500` → 1 500 000). Kiritilgach to'liq raqam ko'rsatiladi.
@@ -235,7 +236,7 @@ Har xodimda **hisob usuli** (`PayMode`): `Daily` — kunbay (4.1, Kun qo'lda; ho
 
 ### 5.2 Oylik ekrani (asosiy) — Excel bilan bir xil
 
-**Yuqori panel:** `◀ 2026 · Oktabr ▶` (ochiq/yopiq belgisi) · Qidirish · **[Yangi oy] [Excel'dan import] [Excel'ga eksport] [Oyni yopish / Qayta ochish]**
+**Yuqori panel:** `◀ 2026 · Oktabr ▶` (ochiq/yopiq belgisi) · Qidirish · **[Excel'dan import] [Excel'ga eksport]** · bitta asosiy tugma: ko'rilayotgan oy ochiq — **[Oyni yopish]** (R6); yopiq va eng oxirgi oy — **[Yangi oy]** (R5); yopiq, oxirgisi emas — **[Qayta ochish]** (R8, zanjir tasdig'i bilan). Eng oxirgi yopiq oyni qayta ochish — Oylar ekranida (5.5).
 
 **Xulosa qatori:** `Xodimlar: 62 · Kun Σ: 1 540 · Jami: 312 400 000 · Avans: 95 000 000 · Qoldiq: 217 400 000`
 
@@ -274,15 +275,15 @@ CarryOverDebt qatorlari kulrang, o'chirib bo'lmaydi; tooltip: `Sentyabr oyi yopi
 
 Jadval (faol/nofaol filtri, qidirish, tarmoq filtri): `№ · Ism · Tarmoq · Izoh · Oklad · Kunlik · Holat`.
 **Tahrir jadvalning o'zida** — Oylik ekrani bilan bir xil xulq (bitta bosish/F2/yozish → tahrir, matn to'liq belgilanadi, Enter/Tab saqlaydi, Esc bekor). Oklad/Kunlik — R1, R9, R11; qo'lda o'zgartirilgan Kunlik — ko'k kursiv. Tarmoq — ro'yxatdan tanlanadi. Yangi xodim — jadval ostida `+ Yangi xodim` (filtrdagi tarmoq default).
-Nofaol qilish — tarixdan o'chirmaydi. O'chirish — faqat birorta oyda qatori bo'lmasa.
+Nofaol qilish — tarixdan o'chirmaydi. O'chirish (✕ yoki Delete, tasdiq bilan) — faqat tarixsiz xodim: yopiq oyda qatori yo'q, hech bir qatorida kun / ishlangan soat / avans yo'q va davomat voqeasi yo'q; ochiq oylardagi bo'sh qatorlari ham o'chiriladi (audit). Tarixi bor xodim — faqat nofaol qilinadi.
 
 ### 5.5 Oylar ekrani
 
-`Oy · Holat · Xodimlar · Jami · Avans · Qoldiq · Yopilgan sana` — **[Yangi oy] [Ochish] [Yopish] [Qayta ochish]**.
+`Oy · Holat · Xodimlar · Jami · Avans · Qoldiq · Yopilgan sana` — **[Yangi oy] [Ochish] [Yopish] [Qayta ochish]**. [Yangi oy] — ochiq oy bo'lsa rad etiladi (R5: «Avval ochiq oyni yoping — <Oy>»). [Qayta ochish] — har qanday yopiq oy uchun; tasdiqda u bilan birga ochiladigan keyingi oylar ro'yxati (R8). [Yopish] — oldingi oy ochiq bo'lsa rad etiladi (R6.5).
 
 ### 5.6 Sozlamalar
 
-Korxona nomi · DaysInMonth (30) va HoursPerDay (8) — o'zgartirish mumkin, ogohlantirish bilan · Qisqa kiritish · Backup papkasi · Ko'rinish: mavzu (Yorug'/Qorong'i/Tizim) va til (lotin/kirill/rus) — darhol, qayta ishga tushirmasdan · **Tarmoqlar** (3.9) · **(2-bosqich)** Server: **Lokal manzil** (Wi-Fi/LAN) va **Global manzil** (domen) — kamida bittasi (6.1), **Kompyuter ID** (`InstallationId`), [Serverga ulash]; Telefon bog'lash: [QR ko'rsatish] (10 daqiqalik kod); bog'langan qurilmalar ro'yxati.
+Korxona nomi · DaysInMonth (30) va HoursPerDay (8) — o'zgartirish mumkin, ogohlantirish bilan · Qisqa kiritish · Backup papkasi · Ko'rinish: mavzu (Yorug'/Qorong'i/Tizim) va til (lotin/kirill/rus) — darhol, qayta ishga tushirmasdan · **Tarmoqlar** (3.9) · **(2-bosqich)** Server: **Lokal manzil** (Wi-Fi/LAN) va **Global manzil** (domen) — kamida bittasi (6.1), **Kompyuter ID** (`InstallationId`), [Serverga ulash], ro'yxatdan o'tish kaliti, **Mavjud o'rnatma ID (tiklash)** (6.2); Telefon bog'lash: [QR ko'rsatish] (10 daqiqalik kod); bog'langan qurilmalar ro'yxati.
 
 ### 5.7 Excel'dan import
 
@@ -317,12 +318,12 @@ Xodimlar jadvalida ustunlar: `Hisob usuli` (Kunbay / Jadval) va `Jadval` (shablo
 Har xodim uchun oy bo'yicha **A4 PDF** (QuestPDF), savolga o'rin qoldirmaydigan:
 1. **Sarlavha:** korxona, tarmoq, xodim, oy, holat (Ochiq — `Dastlabki`, suv belgisi bilan / Yopiq — `Yakuniy`), hujjat raqami (`OY-2026-10-0042`), tuzilgan sana va vaqt.
 2. **Shartlar:** hisob usuli; oklad; jadval nomi va vaqti; oydagi reja (kunlar, soatlar); soatlik (yoki kunlik) stavka va formulasi; kechikish ruxsati; ortiqcha ish siyosati.
-3. **Kunlik jadval:** sana · hafta kuni · reja (08:00–20:00 yoki `dam`) · keldi · ketdi · ishlangan (`s:dd`) · kechikish · erta ketish · ortiqcha · hisoblangan summa · izoh. Qo'lda kiritilgan/tuzatilgan voqea — `*` belgi va sababi (audit). Sababli kunlar belgisi bilan.
+3. **Kunlik jadval** (ikkala rejimda, davomat bo'lsa): sana · hafta kuni · [Jadval: reja (08:00–20:00 yoki `dam`)] · keldi–ketdi (kunning birinchi kirishi – oxirgi chiqishi) · kirish-chiqish soni (shu ish kunidagi juftliklar, ochiq kirish ham) · tashqarida (`s:dd` — ketma-ket tugallangan juftliklar orasidagi vaqt: chiqish → keyingi kirish) · ishlangan (`s:dd`, A6) · [Jadval: kechikish · erta ketish] · qo'shimcha (`s:dd`, Jadval — siyosat bo'yicha; Kunbay — `—`) · izoh · **kunlik summa** (oxirgi ustun; Jadval — hisoblangan summa; Kunbay — kamida bitta tugallangan juftlik bo'lsa kunlik stavka, aks holda 0). **Jami** qatori: kirish-chiqish soni, tashqarida, ishlangan, qo'shimcha, kunlik summa Σ (Jadval: kechikish, erta ketish ham). Kunbay: Σ rasmiy Jamidan (R2: kunlar × stavka) farq qilsa (kunlar qo'lda boshqacha kiritilgan) — jadval ostida izoh: «Davomat bo'yicha: N kun · S so'm; hisobda: K kun». Qo'lda kiritilgan/tuzatilgan voqea — `*` belgi va sababi (audit). Sababli kunlar belgisi bilan.
 4. **Jami:** reja va amaldagi soat, kechikish va erta ketish jami, asosiy haq, ortiqcha ish haqi, **hisoblangan jami**; avanslar ro'yxati (sana, summa, turi), o'tgan oy qarzi; **to'lanadigan qoldiq** (yoki qarz).
 5. **Izoh:** hisoblash formulasi oddiy tilda (`6 000 000 ÷ 180 s = 33 333,33 so'm/soat × 172:30 = 5 750 000`).
 6. **Imzolar:** `Hisobchi ______` · `Tanishdim: xodim ______  sana ____`.
 Kunbay xodim uchun — Kun, Kunlik, Jami va davomat ma'lumoti (bo'lsa).
-Tilda: interfeys tili (lotin/kirill/rus). Oylik ekranida qator menyusi/tugma: **[Hisob varaqasi]** → oldindan ko'rish oynasi: **[Chop etish] [Saqlash] [Telegram'ga yuborish]**. Barcha xodimlar uchun bitta fayl (har biri alohida sahifada) va **umumiy vedomost** (imzo ustuni bilan) — Oylik ekranidan, joriy tarmoq filtri bo'yicha.
+Tilda: interfeys tili (lotin/kirill/rus). Oylik ekranida qator menyusi (o'ng tugma) va har qatordagi hujjat ikonasi (yuz ikonasidan keyin): **[Hisob varaqasi]** → oldindan ko'rish oynasi: **[Chop etish] [Saqlash] [Telegram'ga yuborish]**. **Umumiy vedomost** (barcha xodimlar ro'yxati, imzo ustuni bilan) — Oylik ekranidagi **[Vedomost]** tugmasi, joriy tarmoq filtri bo'yicha.
 **Telegram'ga yuborish:** PDF `Hujjatlar\Oylik\Vedomostlar\2026-10\` ga saqlanadi → fayl buferga **fayl sifatida** nusxalanadi (Explorer'dagi Ctrl+C kabi) → Telegram Desktop ochiladi → `Telegram'da chatni tanlang va Ctrl+V bosing` xabari. Telegram topilmasa — papka ochiladi.
 **Chop etish:** Windows chop etish oynasi (printer tanlash).
 
@@ -358,20 +359,29 @@ Tilda: interfeys tili (lotin/kirill/rus). Oylik ekranida qator menyusi/tugma: **
 
 **QR payload (desktop ko'rsatadi):** `{"server":"https://…","installationId":"…","code":"482913","localServer":"http://192.168.1.19:5000"}` — `localServer` faqat ikkala manzil sozlanganda; eski ilova faqat `server` ni o'qiydi.
 
-### 6.1 Ikki manzil (lokal + global)
+### 6.1 Ikki manzil (lokal = asosiy, global = zaxira), server kimligi, manzilni o'zi topish
 
-Bitta server (bitta baza, bitta ApiKey) ikki manzil orqali: **lokal** (Wi-Fi/LAN, `http://192.168.x.x:5000`) va **global** (domen, `https://…`). Desktop ham, telefon ham:
-- avval lokalga urinadi (`/api/health`, `Api.LocalServerProbeTimeout` = 2 s), javob bo'lmasa globalga o'tadi;
-- globalda ishlayotganda lokalni har `Api.LocalServerRecheckInterval` (5 daqiqa) qayta tekshiradi; telefon Wi-Fi'ga ulanganda — darhol;
-- faol yo'l eslab qolinadi (har so'rovda kutilmaydi); backoff faqat ikkala manzil ham ishlamasa o'sadi;
-- holat: `Ulangan · lokal` / `Ulangan · internet orqali` / `Ulanmagan`.
-Faqat bittasi sozlangan bo'lsa — o'sha ishlatiladi.
+Bitta server (bitta baza, bitta ApiKey) ikki manzil orqali: **lokal — asosiy** (Wi-Fi/LAN, `http://192.168.x.x:5000`) va **global — zaxira** (ixtiyoriy, domen `https://…`). Kodda manzil yozilmaydi — foydalanuvchi kiritadi; sxema yozilmasa `http://` qo'shiladi; faqat http/https. Eski bir manzilli sozlama o'zgarishsiz o'qiladi (IP/localhost → lokal, aks holda global). Desktop ham, agent ham (`ServerConnection` umumiy), telefon ham (mijoz talabi, Volt Stream qoidasi bilan bir xil, 2026-12-03):
+
+- **Yo'naltirish.** So'rov lokalga boradi. Ulanish UMUMAN o'rnatilmasa (rad etildi, DNS, TLS, ulanish timeout'i `Api.ConnectTimeout` = 3 s) — global avval tekshiriladi (`/api/health` tirik va `ServerId` mos), keyin shu so'rov bir marta globalga; keyingi so'rovlar globalda qoladi (yopishqoq). Globalda turganda lokal har `Api.PrimaryRecheckInterval` (30 s) **fonda** tekshiriladi, tirilsa qaytiladi — so'rovlar kutmaydi. **Har so'rovda lokalga qayta urinish TAQIQ** (talab, optimizatsiya emas): domen orqali ishlayotgan odamning so'rovi to'g'ridan globalga ketadi, lokal faqat fon tekshiruvida; vaqt yo'qotiladigan yagona joylar — ishga tushishda bir marta (o'lik lokal tekshiruvi, global bilan parallel) va lokal ish o'rtasida o'chgan paytdagi o'sha bitta so'rov (3 s gacha). Serverga yetib borib javobsiz uzilgan so'rov (`HttpClient.Timeout`, uzilish) ATAYLAB takrorlanmaydi — yozuv ikki marta tushmasin; faqat keyingilar uchun tirik manzil qayta aniqlanadi. Real-time hub (SignalR) yo'l almashganda tirik manzil bilan qayta quriladi.
+- **Server kimligi.** Server bir marta `ServerId` (GUID) yaratib **bazada** saqlaydi (nullable ustun, ishga tushishda bir marta to'ldiriladi; seed'ga yozilmaydi; kalitdan hosil qilinmaydi) — zaxiradan tiklangan/ko'chgan server o'sha server bo'lib qoladi. Anonim `/api/health` javobiga YANGI maydonlar: `serverId`, `lanPort` (compose `Server__LanPort`); eski maydonlar o'zgarmaydi. Klient birinchi muvaffaqiyatli ulanishda `ServerId`ni sozlamada eslab qoladi. Shundan keyin: boshqa ID (yoki ID'siz) qaytargan manzil **o'lik** — unga ApiKey, kod, voqea yuborilmaydi; sozlamada ikki manzil ikki xil ID qaytarsa saqlanmaydi («Lokal va global manzil boshqa-boshqa serverga tegishli»); kiritilgan manzil eslab qolingandan boshqa server bo'lsa tasdiq («Shu serverga o'tilsinmi? Ulanish kaliti bekor bo'ladi — qaytadan ro'yxatdan o'tish/ulanish kerak»; **standart tugma «Yo'q» — Enter rad etadi**, boshqa tasdiq oynalari o'zgarmaydi): «Ha» → yangi `ServerId`, ApiKey o'chiriladi (`InstallationId` qoladi), holat «Ulanmagan»; ID qaytarmaydigan eski server faqat hali hech narsa eslab qolinmagan bo'lsa qabul qilinadi.
+- **Manzilni o'zi topish.** Klient shlyuzi bor adapterlarning xususiy IPv4 (10/8, 172.16/12, 192.168/16; virtual/VPN adapterlar olinmaydi) /24 diapazonidagi 254 manzilga `lanPort`da (yo'q bo'lsa lokal manzil porti, u ham yo'q bo'lsa 5000) parallel health so'raydi (`Api.DiscoveryProbeTimeout` = 1 s) va `ServerId` mos serverni oladi. Qachon: (a) Sozlamalarda faqat global yozilib [Tekshirish] bosilsa — topilsa `http://ip:port` lokalga avtomatik yoziladi (alohida «faqat domen» rejimi yo'q), global qoladi; topilmasa o'zgarmaydi (uzoqdan ishlaydiganda faqat domen qoladi); (b) lokal manzil IP bo'lib javob bermasa (sozlamada, ishga tushishda, ish o'rtasida — router IP almashtirgan) — qidirilib lokal yangilanadi, global bo'lmasa ham (eslab qolingan `ServerId` bo'yicha). Cheklovlar: yo'nalishdan kelib chiqqan qidiruv 5 daqiqada ko'pi bilan bir marta (`Api.DiscoveryMinInterval`); doimiy fon skani YO'Q; global tirik bo'lsa qidiruv fonda (ishni kuttirmaydi); lokal manzil domen/kompyuter nomi bo'lsa hech qachon almashtirilmaydi.
+- Holat: `Ulangan · lokal` / `Ulangan · internet orqali` / `Ulanmagan`; backoff faqat ikkala manzil ham ishlamasa o'sadi.
+- Sinovda `localhost` o'rniga `127.0.0.1` (::1 ga urinish ~2 s yo'qotadi).
 
 **Qoidalar:** voqea `Id` unique → takror jo'natish zararsiz; `OccurredAt` ISO 8601 offset bilan; server hech narsani o'chirmaydi; 90 kundan eski voqealar arxivlanishi mumkin (desktop allaqachon tortib olgan).
 
 **Desktop sinxronizatsiya:** fon taymeri 60 s: `GET events?sinceSeq` → lokal bazaga upsert; xodim o'zgarsa 5 s debounce bilan `PUT employees`; status qatorida `Server: ulangan · oxirgi 10:41 · Qorovul-1 (10:40)`.
 
 ---
+
+### 6.2 Tiklash (ma'lumot yo'qolganda)
+
+Manbalar: **server** — xodimlar, davomat voqealari, yuz rasmlari (`EmployeeFaces`), qurilmalar; **desktop** — oylar, kunlar, avanslar, jadvallar, tarmoqlar, rollar (faqat backup'dan tiklanadi, 5.2 Backup); **terminal** — foydalanuvchilar (tabel + ism + yuz) va voqealar jurnali. Yo'llar (mijoz talabi, 2026-12-03):
+- **Desktop bazasi yo'qolgan:** Sozlamalar → Server → ro'yxatdan o'tish kaliti + **Mavjud o'rnatma ID (tiklash)** → server o'sha o'rnatmaga yangi Desktop ApiKey beradi (`RegisterInstallation`, mavjud id + to'g'ri kalit → 200; eski kalitlar bekor bo'lmaydi, nom o'zgarmaydi, log «O'rnatma qayta kalitlandi»); `InstallationId` almashadi, kursorlar 0 → xodimlar va butun davomat tortib olinadi. Oylik tarixi — backup fayldan (dastur yopiq holda `oylik.db` ustiga).
+- **Agent bazasi yo'qolgan / yangi agent:** JOIN (Agent) → terminalga birinchi ulanishda avval terminal foydalanuvchilari import qilinadi (serverda yo'q tabel → faol xodim), keyin oxirgi 30 kun (`InitialLookBack`) voqealari olinadi; voqea Id deterministik — serverda borlari Duplicate bo'lib yetkazilgan sanaladi, faqat bo'shliq to'ladi. Server yo'q bo'lsa dastlabki import keyinga qoladi (kursor 0).
+- **Yuzlar:** terminalda bor, serverda yo'q xodim yuzi agent orqali serverga ko'chiriladi (`DownloadFaceAsync` → PUT face, Agent); agent serverdagi mavjud yuz ustiga yozmaydi (desktop yozadi). Tiklashda terminaldagi yuz ustiga serverdagi eski yuz qayta yozilmaydi.
+- **Server bazasi yo'qolgan (yangi server / yangi `ServerId`):** desktopda hamma narsa bor. Boshqa serverga o'tish tasdiqlanib ro'yxatdan o'tilganda (`SwitchServer` yoki `ServerId` boshqa server bilan yangi ro'yxat) desktop BARCHA xodimlarni (`SyncHash` tozalanadi) va BARCHA lokal voqealarni (`PendingPush`, `ServerSeq = null`, 500 talab) qayta yuboradi; voqea Id o'zgarmaydi; telefon/terminal qurilma belgisi yangi serverda yo'qoladi (qo'lda kiritilgan sifatida ko'rinadi). O'sha serverga qayta kalit (tiklash, `ServerId` o'sha) — faqat pull, qayta yuborish yo'q. Yuzlar: terminaldagilar agent orqali serverga qaytadi. Server bazasi `oylik-pgdata` volume — zaxiralash alohida (docs/server-postgres.md).
 
 ## 7. Android ilova (Oylik.Mobile) — 2-bosqich
 

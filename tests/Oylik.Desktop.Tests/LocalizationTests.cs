@@ -17,7 +17,7 @@ public sealed partial class LocalizationTests : IDisposable
     public void Dispose() => Strings.SetLanguage(UiLanguage.UzLatn);
 
     /// <summary>Kirill/rus matnda ruxsat etilgan lotin: qisqartmalar, klaviatura, URL, dastur nomi.</summary>
-    [GeneratedRegex(@"https?://\S+|oylik\.example\.uz|\b(OK|QR|URL|ID|API|Excel|Ctrl|Enter|Tab|Esc|Delete|F2|F|N|Google|Drive|localhost|Oylik|Wi|Fi|LAN|PDF|Telegram|Desktop|Face|Hikvision|JPEG|PNG|PIN|V|OY|pdf)\b")]
+    [GeneratedRegex(@"https?://\S+|oylik\.example\.uz|\b(OK|QR|URL|ID|API|Excel|Ctrl|Enter|Tab|Esc|Delete|F2|F|N|Google|Drive|localhost|Oylik|Wi|Fi|LAN|PDF|Telegram|Desktop|Face|Windows|Hikvision|JPEG|PNG|PIN|V|OY|pdf)\b")]
     private static partial Regex AllowedLatin();
 
     /// <summary>PDF: dasturning o'z matnlaridagi har bir belgi joylangan shriftlarda bor («?» ga almashmaydi).</summary>
@@ -109,6 +109,14 @@ public sealed partial class LocalizationTests : IDisposable
         // Bosqich 4: 🟢/🟡/🔴 (None — server sozlanmagan, matnsiz)
         foreach (var indicator in Enum.GetValues<Oylik.Data.Sync.SyncIndicator>().Where(i => i != Oylik.Data.Sync.SyncIndicator.None))
             yield return ($"SyncIndicatorText.{indicator}", Strings.SyncIndicatorText(indicator));
+        // Bosqich 5: terminal buyruqlari va holati
+        foreach (var t in Enum.GetValues<Oylik.Contracts.TerminalCommandType>())
+            yield return ($"TerminalCommandName.{t}", Strings.TerminalCommandName(t));
+        foreach (var st in Enum.GetValues<Oylik.Contracts.TerminalCommandStatus>())
+            yield return ($"TerminalCommandStatusName.{st}", Strings.TerminalCommandStatusName(st));
+        yield return ("TerminalSummary.None", Strings.TerminalSummary(0, 0));
+        yield return ("TerminalSummary.One", Strings.TerminalSummary(1, 1));
+        yield return ("TerminalSummary.OneOffline", Strings.TerminalSummary(1, 0));
         for (var month = 1; month <= 12; month++)
             yield return ($"MonthName.{month}", Strings.MonthName(month));
         foreach (var day in Enum.GetValues<DayOfWeek>())
@@ -132,6 +140,8 @@ public sealed partial class LocalizationTests : IDisposable
         type == typeof(TimeSpan) ? TimeSpan.FromSeconds(421) :
         type == typeof(bool) ? true :
         type == typeof(MonthKey) ? Oct :
+        type == typeof(Guid) ? new Guid("12345678-1234-1234-1234-123456789012") /* raqamlar — lotin harfsiz */ :
+        type == typeof(IEnumerable<MonthKey>) ? new[] { Oct, new MonthKey(2026, 11) } :
         type == typeof(DayOfWeek) ? DayOfWeek.Monday :
         type == typeof(UiLanguage) ? UiLanguage.Ru :
         type == typeof(AttendanceEventType) ? AttendanceEventType.In :
@@ -139,6 +149,8 @@ public sealed partial class LocalizationTests : IDisposable
         type == typeof(Oylik.Data.Sync.ServerRoute) ? Oylik.Data.Sync.ServerRoute.Local :
         type == typeof(Oylik.Data.Agent.AgentStatus) ? AgentOk :
         type == typeof(Oylik.Data.Sync.SyncIndicator) ? Oylik.Data.Sync.SyncIndicator.Polling :
+        type == typeof(Oylik.Contracts.TerminalCommandType) ? Oylik.Contracts.TerminalCommandType.CaptureFace :
+        type == typeof(Oylik.Contracts.TerminalCommandStatus) ? Oylik.Contracts.TerminalCommandStatus.Running :
         type == typeof(WorkSchedule) ? new WorkSchedule { Id = WorkSchedule.SampleDailyId, Name = "Sutkalik 08:00–08:00, kun ora", Kind = ScheduleKind.Cycle, DurationMinutes = 1440 } :
         type == typeof(PayMode) ? PayMode.Schedule :
         type == typeof(long) ? 6_000_000L :

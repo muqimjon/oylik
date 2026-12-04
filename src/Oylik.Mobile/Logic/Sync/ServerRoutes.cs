@@ -38,15 +38,27 @@ public static class ServerRoutes
         _ => false,
     };
 
-    /// <summary>"Server: …" holati: "lokal (192.168.1.19)" / "internet orqali" / "ulanmagan".</summary>
+    /// <summary>
+    /// "Server: …" holati: "LAN (192.168.1.19)" / "Internet" / "ulanmoqda…" (bog'langan, server hozircha javob bermayapti —
+    /// backoff bilan qayta urinadi) / "ulanmagan" (bog'lanmagan yoki uzilgan).
+    /// </summary>
     public static string Describe(DeviceSettings s)
     {
         var active = s.ActiveServerUrl;
-        if (string.IsNullOrEmpty(active) || s.LastError is not null) return Strings.ServerNotConnected;
+        if (string.IsNullOrEmpty(active) || s.LastError is not null)
+            return s.IsPaired ? Strings.ServerConnecting : Strings.ServerNotConnected;
         if (FakeOylikApi.IsDemo(active)) return Strings.Demo;
         var isLocal = s.HasLocalServer ? active == s.LocalServerUrl : IsLocalAddress(active);
         return isLocal ? $"{Strings.ServerLocal} ({Host(active)})" : Strings.ServerInternet;
     }
+
+    /// <summary>
+    /// localhost / 127.x / ::1 / 0.0.0.0 — telefonning o'zi, kompyuter emas. Lokal (LAN) manzil sifatida e'tiborsiz qoldiriladi
+    /// (eski desktop QR'ida LocalServer = localhost bo'lgan) — faqat global manzil ishlatiladi.
+    /// </summary>
+    public static bool IsLoopback(string? url) =>
+        url is not null && Uri.TryCreate(url, UriKind.Absolute, out var u)
+        && (u.IsLoopback || u.Host is "0.0.0.0" or "[::]");
 
     public static string Host(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : url;
 

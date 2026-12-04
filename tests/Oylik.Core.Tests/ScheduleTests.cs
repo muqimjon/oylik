@@ -419,6 +419,7 @@ public sealed class ScheduleTests
         employee.PayMode.Should().Be(PayMode.Schedule);
         oct.FindLine(employee.Id)!.PayMode.Should().Be(PayMode.Schedule);
         sep.FindLine(employee.Id)!.PayMode.Should().Be(PayMode.Daily);
+        oct.Status = PeriodStatus.Closed; // R5: yangi oy — barcha oylar yopiq bo'lsa
         engine.CreatePeriod(new MonthKey(2026, 11), [employee], [sep, oct]).FindLine(employee.Id)!.PayMode.Should().Be(PayMode.Schedule);
         engine.Audit.Should().Contain(a => a.Field == "PayMode" && a.NewValue == "Schedule");
     }

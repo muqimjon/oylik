@@ -64,6 +64,7 @@
             <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsRealtimeIndicator}" />
             <Ellipse Width="8" Height="8" Fill="{DynamicResource WarningBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsPollingIndicator}" />
             <Ellipse Width="8" Height="8" Fill="{DynamicResource NegativeBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsOfflineIndicator}" />
+            <Ellipse Width="8" Height="8" Fill="{DynamicResource MutedBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsConnectingIndicator}" />
             <TextBlock Text="{Binding Sync.StatusText}" Classes="muted" TextWrapping="Wrap" MaxWidth="180" />
           </StackPanel>
         </StackPanel>
@@ -116,6 +117,12 @@
     </Border>
 
     <ContentControl Grid.Column="1" Content="{Binding CurrentPage}" IsVisible="{Binding IsReady}" />
+
+    <!-- Status qatori: jarayon (masalan, terminal yuz olmoqda) -->
+    <Border Grid.Column="1" Grid.Row="1" Background="{DynamicResource SurfaceAltBrush}" Padding="24,8"
+            IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <TextBlock Text="{Binding StatusMessage}" FontWeight="SemiBold" TextWrapping="Wrap" />
+    </Border>
 
     <!-- Status qatori: xatolar -->
     <Border Grid.Column="1" Grid.Row="1" Background="{DynamicResource DangerBg}" Padding="24,8"

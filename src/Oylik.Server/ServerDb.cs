@@ -36,6 +36,9 @@ public sealed class ApiKey
     /// <summary>0 — asosiy mashina; 1, 2, ... — join tartibi.</summary>
     public int SiteIndex { get; set; }
 
+    /// <summary>Bosqich 5: kalit kimniki — desktop (to'liq) yoki agent (terminal ko'prigi, cheklangan). Eski kalitlar — Desktop.</summary>
+    public ClientKind Kind { get; set; } = ClientKind.Desktop;
+
     public DateTimeOffset CreatedAt { get; set; }
 
     /// <summary>Sayt tabel diapazoni boshi: 0 → 1 (asosiy, lokal default), n → n·1 000 000 + 1.</summary>
@@ -113,6 +116,55 @@ public sealed class AttendanceEvent
     public ServerEventDto ToDto() => new(Seq, Id, EmployeeId, Type, OccurredAt, DeviceId, ReceivedAt, IsVoided, VoidedAt, VoidReason);
 }
 
+/// <summary>Bosqich 5: desktop bergan, agent terminalda bajaradigan buyruq.</summary>
+public sealed class TerminalCommand
+{
+    public Guid Id { get; set; }
+    public Guid InstallationId { get; set; }
+    public TerminalCommandType Type { get; set; }
+    public Guid? EmployeeId { get; set; }
+
+    /// <summary>UploadFace — JPEG; SetMode — UTF-8 "true"/"false". Faqat agentga qaytariladi.</summary>
+    public byte[]? Payload { get; set; }
+    public TerminalCommandStatus Status { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? StartedAt { get; set; }
+    public DateTimeOffset? FinishedAt { get; set; }
+    public string? Error { get; set; }
+
+    /// <summary>CaptureFace natijasi (JPEG) — desktopga qaytariladi.</summary>
+    public byte[]? Result { get; set; }
+
+    /// <summary>Holat o'zgargan oxirgi payt (desktop <c>since</c> kursori).</summary>
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    /// <summary>Ko'p-zavod: qaysi agent uchun (ApiKey Id); null — istalgan.</summary>
+    public Guid? TargetAgentId { get; set; }
+
+    /// <summary>Buyruqni olgan agent (Running qilgan) — natijani faqat u yozadi.</summary>
+    public Guid? TakenByAgentId { get; set; }
+}
+
+/// <summary>Bosqich 5: agent yozgan terminal holati (har agentga bitta) — <see cref="TerminalStatusDto"/> JSON ko'rinishida.</summary>
+public sealed class TerminalStatusRecord
+{
+    public Guid InstallationId { get; set; }
+
+    /// <summary>Agent = uning ApiKey Id'si (ko'p-zavod: har agent o'z qatori).</summary>
+    public Guid AgentId { get; set; }
+    public string Json { get; set; } = "";
+    public DateTimeOffset ReportedAt { get; set; }
+}
+
+/// <summary>Bosqich 5: xodim yuz rasmi (JPEG) — terminal almashsa PushAll qayta yozadi.</summary>
+public sealed class EmployeeFace
+{
+    public Guid InstallationId { get; set; }
+    public Guid EmployeeId { get; set; }
+    public byte[] Jpeg { get; set; } = [];
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
 /// <summary>Seq hisoblagichi (bitta qator).</summary>
 public sealed class SeqCounter
 {
@@ -148,6 +200,10 @@ public sealed class ServerDb(DbContextOptions<ServerDb> options) : DbContext(opt
     public DbSet<EmployeeSnapshot> Employees => Set<EmployeeSnapshot>();
     public DbSet<AttendanceEvent> Events => Set<AttendanceEvent>();
     public DbSet<SeqCounter> Counters => Set<SeqCounter>();
+    public DbSet<TerminalCommand> TerminalCommands => Set<TerminalCommand>();
+    public DbSet<TerminalStatusRecord> TerminalStatuses => Set<TerminalStatusRecord>();
+    public DbSet<EmployeeFace> EmployeeFaces => Set<EmployeeFace>();
+    public DbSet<ServerIdentity> ServerIdentities => Set<ServerIdentity>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
     {
@@ -171,12 +227,18 @@ public sealed class ServerDb(DbContextOptions<ServerDb> options) : DbContext(opt
             e.HasIndex(x => x.KeyHash).IsUnique();
             e.Property(x => x.Name).HasMaxLength(200);
             e.HasIndex(x => x.InstallationId);
+            e.Property(x => x.Kind).HasConversion<int>().HasDefaultValue(ClientKind.Desktop).HasSentinel((ClientKind)0);
         });
 
         b.Entity<JoinCode>(e =>
         {
             e.Property(x => x.Code).HasMaxLength(Api.PairingCodeLength).IsRequired();
             e.HasIndex(x => new { x.InstallationId, x.Code });
+        });
+
+        b.Entity<ServerIdentity>(e =>
+        {
+            e.Property(x => x.Id).ValueGeneratedNever(); // HasData yo'q — qator ishga tushishda yoziladi
         });
 
         b.Entity<Device>(e =>
@@ -219,6 +281,23 @@ public sealed class ServerDb(DbContextOptions<ServerDb> options) : DbContext(opt
         });
 
         b.Entity<SeqCounter>(e => e.Property(x => x.Id).ValueGeneratedNever());
+
+        b.Entity<TerminalCommand>(e =>
+        {
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Type).HasConversion<int>();
+            e.Property(x => x.Status).HasConversion<int>();
+            e.Property(x => x.Error).HasMaxLength(500);
+            e.HasIndex(x => new { x.InstallationId, x.Status, x.CreatedAt });
+            e.HasIndex(x => new { x.InstallationId, x.UpdatedAt });
+        });
+
+        b.Entity<TerminalStatusRecord>(e =>
+        {
+            e.HasKey(x => new { x.InstallationId, x.AgentId });
+        });
+
+        b.Entity<EmployeeFace>(e => e.HasKey(x => new { x.InstallationId, x.EmployeeId }));
     }
 
     private sealed class UtcTicksConverter() : ValueConverter<DateTimeOffset, long>(

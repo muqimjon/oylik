@@ -98,7 +98,9 @@ public sealed class DeviceSettings
 
     [Ignore] public bool IsPaired => DeviceId != Guid.Empty && !string.IsNullOrEmpty(ServerUrl) && !Revoked;
     /// <summary>Lokal manzil alohida sozlangan (ikkala manzil bor).</summary>
-    [Ignore] public bool HasLocalServer => !string.IsNullOrEmpty(LocalServerUrl) && LocalServerUrl != ServerUrl;
+    /// <remarks>Eski bazada saqlangan localhost — hisobga olinmaydi (<see cref="Sync.ServerRoutes.IsLoopback"/>).</remarks>
+    [Ignore] public bool HasLocalServer => !string.IsNullOrEmpty(LocalServerUrl) && LocalServerUrl != ServerUrl
+        && !Sync.ServerRoutes.IsLoopback(LocalServerUrl);
     [Ignore] public DateTimeOffset? LastSyncAt => FromTicks(LastSyncAtUtcTicks);
     [Ignore] public DateTimeOffset? NextAttemptAt => FromTicks(NextAttemptAtUtcTicks);
     [Ignore] public DateTimeOffset? EmployeesSince => FromTicks(EmployeesSinceUtcTicks);

@@ -51,13 +51,13 @@ public sealed partial class PeriodsViewModel(MainWindowViewModel main) : Observa
 
     private bool HasSelected() => Selected is not null;
     private bool CanClose() => Selected is { IsOpen: true };
-    private bool CanReopen() => Selected is { IsClosed: true }
-        && main.Service.FindPeriod(Selected.Period.Key.Next()) is not { IsClosed: true };
+    /// <summary>R8: har qanday yopiq oy (keyingi yopiq oylar zanjir bilan birga ochiladi).</summary>
+    private bool CanReopen() => Selected is { IsClosed: true };
 
     [RelayCommand]
     private async Task NewPeriod()
     {
-        if (!main.Demand(Access.Edit))
+        if (!main.Demand(Access.Edit) || !main.EnsureNoOpenPeriod())
             return;
         var key = main.Service.NextPeriodKey();
         if (!await main.Dialogs.ConfirmAsync(Strings.ConfirmNewPeriod(Strings.Month(key))))
@@ -90,12 +90,7 @@ public sealed partial class PeriodsViewModel(MainWindowViewModel main) : Observa
     [RelayCommand(CanExecute = nameof(CanReopen))]
     private async Task Reopen()
     {
-        if (!main.Demand(Access.Edit))
-            return;
-        var p = Selected!.Period;
-        if (!await main.Dialogs.ConfirmAsync(Strings.ConfirmReopen(Strings.Month(p.Key)), Strings.ReopenPeriod, Strings.Cancel))
-            return;
-        if (await main.RunAsync(() => main.Service.ReopenPeriodAsync(p)))
+        if (await main.ReopenPeriodAsync(Selected!.Period)) // Demand(Edit) ichida
             Load();
     }
 }

@@ -28,6 +28,10 @@ public enum SyncIndicator
     Polling,
     /// <summary>🔴 Server javob bermayapti.</summary>
     Offline,
+    /// <summary>⚪ Ishga tushdi / manzil o'zgardi — birinchi javob kutilmoqda (desktop).</summary>
+    Connecting,
+    /// <summary>🟡 Server javob beradi, lekin agentning oxirgi sinxroni eskirgan (desktop, agent rejimi).</summary>
+    Stale,
 }
 
 /// <summary>Ko'rsatkich hisobi (desktop va agent tray bir xil).</summary>

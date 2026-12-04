@@ -10,6 +10,8 @@ using Oylik.Server;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.Configure<ServerOptions>(builder.Configuration.GetSection("Oylik"));
+builder.Services.Configure<ServerHostOptions>(builder.Configuration.GetSection("Server"));
+builder.Services.AddSingleton<ServerInfo>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<WriteGate>();
 builder.Services.AddProblemDetails();
@@ -94,7 +96,9 @@ using (var scope = app.Services.CreateScope())
             await db.GetService<IHistoryRepository>().CreateIfNotExistsAsync();
         await db.Database.MigrateAsync();
     }
-    app.Logger.LogInformation("Baza: {Provider}", provider);
+    var info = app.Services.GetRequiredService<ServerInfo>();
+    await info.LoadAsync(db);
+    app.Logger.LogInformation("Baza: {Provider} · Server ID: {ServerId}", provider, info.ServerId);
 }
 
 if (string.IsNullOrEmpty(app.Configuration["Oylik:RegistrationKey"]))

@@ -8,7 +8,8 @@ namespace Oylik.Desktop.Services;
 
 public interface IDialogs
 {
-    Task<bool> ConfirmAsync(string message, string? yes = null, string? no = null);
+    /// <param name="defaultNo">6.1: xavfli tasdiq — Enter «Yo'q»ni bosadi (fokus va standart tugma — «Yo'q»).</param>
+    Task<bool> ConfirmAsync(string message, string? yes = null, string? no = null, bool defaultNo = false);
     Task MessageAsync(string title, string message);
 
     /// <summary>Bir nechta tugmali savol; tanlangan tugma indeksi, yopilsa — -1. Birinchi tugma asosiy.</summary>
@@ -26,13 +27,16 @@ public interface IDialogs
 
     /// <summary>Bitta matn maydonli so'rov (masalan, bekor qilish sababi). Bekor qilinsa — null.</summary>
     Task<string?> PromptAsync(string title, string message, string? watermark = null);
+
+    /// <summary>Bosqich 5: rasm ko'rsatish (terminalda olingan yuz). Standart — faqat sarlavhali xabar.</summary>
+    Task ShowImageAsync(string title, byte[] image) => MessageAsync(title, "");
 }
 
 public sealed class Dialogs(Func<Window?> owner) : IDialogs
 {
     private Window Owner => owner() ?? throw new InvalidOperationException("Asosiy oyna yo'q");
 
-    public async Task<bool> ConfirmAsync(string message, string? yes = null, string? no = null)
+    public async Task<bool> ConfirmAsync(string message, string? yes = null, string? no = null, bool defaultNo = false)
     {
         yes ??= Strings.Yes;
         no ??= Strings.No;
@@ -45,7 +49,14 @@ public sealed class Dialogs(Func<Window?> owner) : IDialogs
         noButton.Click += (_, _) => dialog.Close();
         buttons.Children.Add(noButton);
         buttons.Children.Add(yesButton);
-        dialog.Opened += (_, _) => yesButton.Focus();
+        if (defaultNo)
+        {
+            noButton.IsDefault = true;
+            noButton.IsCancel = true;
+            dialog.Opened += (_, _) => noButton.Focus();
+        }
+        else
+            dialog.Opened += (_, _) => yesButton.Focus();
         await ShowFitted(dialog);
         return result;
     }
@@ -62,6 +73,31 @@ public sealed class Dialogs(Func<Window?> owner) : IDialogs
     public Task ShowDialogAsync(Window dialog) => ShowFitted(dialog);
 
     /// <summary>Har bir dialog — joriy monitorning ish maydoni ichida (ScreenFit).</summary>
+    public async Task ShowImageAsync(string title, byte[] image)
+    {
+        var dialog = BuildDialog(title, "", out var buttons);
+        var ok = new Button { Content = Strings.Ok, MinWidth = 96 };
+        ok.Click += (_, _) => dialog.Close();
+        buttons.Children.Add(ok);
+        try
+        {
+            using var stream = new System.IO.MemoryStream(image);
+            var bitmap = new Avalonia.Media.Imaging.Bitmap(stream);
+            ((StackPanel)dialog.Content!).Children.Insert(0, new Image
+            {
+                Source = bitmap,
+                MaxHeight = 360,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Center,
+            });
+        }
+        catch (Exception)
+        {
+            // rasm buzuq — faqat sarlavha
+        }
+        await ShowFitted(dialog);
+    }
+
     private Task ShowFitted(Window dialog)
     {
         Views.ScreenFit.Apply(dialog, Owner);

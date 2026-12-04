@@ -96,7 +96,7 @@ public sealed class ServerRoutesTests : IAsyncLifetime
         s.ServerUrl.Should().Be(Global);
         s.LocalServerUrl.Should().Be(Local);
         s.ActiveServerUrl.Should().Be(Local);
-        ServerRoutes.Describe(s).Should().Be("lokal (192.168.1.19)");
+        ServerRoutes.Describe(s).Should().Be("LAN (192.168.1.19)");
     }
 
     [Fact]
@@ -142,7 +142,7 @@ public sealed class ServerRoutesTests : IAsyncLifetime
         s.LastError.Should().BeNull();
         s.ActiveServerUrl.Should().Be(Global);
         s.NextAttemptAt.Should().Be(_clock.GetUtcNow() + Backoff.Interval);
-        ServerRoutes.Describe(s).Should().Be("internet orqali");
+        ServerRoutes.Describe(s).Should().Be("Internet");
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class ServerRoutesTests : IAsyncLifetime
         (await Store.FindEventAsync(id))!.SyncState.Should().Be(SyncState.Sent);
         var s = await Store.GetSettingsAsync();
         s.ActiveServerUrl.Should().Be(Local);
-        ServerRoutes.Describe(s).Should().Be("lokal (192.168.1.19)");
+        ServerRoutes.Describe(s).Should().Be("LAN (192.168.1.19)");
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public sealed class ServerRoutesTests : IAsyncLifetime
         (await Store.FindEventAsync(id))!.SyncState.Should().Be(SyncState.Sent);
         var s = await Store.GetSettingsAsync();
         s.HasLocalServer.Should().BeFalse();
-        ServerRoutes.Describe(s).Should().Be("lokal (192.168.1.19)");
+        ServerRoutes.Describe(s).Should().Be("LAN (192.168.1.19)");
     }
 
     [Fact]
@@ -243,7 +243,7 @@ public sealed class ServerRoutesTests : IAsyncLifetime
         s.ConsecutiveFailures.Should().Be(1);
         s.NextAttemptAt.Should().Be(_clock.GetUtcNow() + TimeSpan.FromMinutes(1));
         s.ActiveServerUrl.Should().BeNull();
-        ServerRoutes.Describe(s).Should().Be(Strings.ServerNotConnected);
+        ServerRoutes.Describe(s).Should().Be(Strings.ServerConnecting);
         Calls(Local).Should().NotBeEmpty();
         Calls(Global).Should().NotBeEmpty();
 

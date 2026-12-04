@@ -31,6 +31,10 @@ public static class PayslipPdf
         QuestPDF.Settings.UseSystemFonts = false;
         // Matn oldindan tozalanadi (PdfText); baribir qolgan belgi bo'lsa — hujjat yiqilmasin, belgi bo'sh joy bo'lib chiqsin
         QuestPDF.Settings.ThrowOnMissingTextGlyphs = false;
+        // QuestPDF 2026.9 har matn bloki oilalari ro'yxati oxiriga o'z standart shriftini (Lato) qo'shadi va uni exe yonidagi
+        // QuestPDF.Fonts.Lato.br dan oladi — bitta Oylik.exe (single-file) da u yo'q. Bizning matnning hammasi Noto Sans +
+        // zaxiralar bilan chiziladi; Lato hech qachon kerak emas → yo'q oila xato emas. O'z shriftlarimiz borligi pastda tekshiriladi.
+        QuestPDF.Settings.ThrowOnMissingFontFamilies = false;
         var assembly = typeof(PayslipPdf).Assembly;
         foreach (var name in assembly.GetManifestResourceNames().Where(n => n.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase)))
         {
@@ -41,6 +45,9 @@ public static class PayslipPdf
             QuestPDF.Drawing.FontManager.RegisterFontFromStream(new MemoryStream(bytes));
             PdfText.Register(bytes);
         }
+        var registered = QuestPDF.Drawing.FontManager.GetRegisteredFonts().Select(f => f.FamilyName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (!registered.Contains(FontFamily))
+            throw new InvalidOperationException($"PDF shrifti «{FontFamily}» yuklanmadi (dastur resurslari).");
         return true;
     });
 
@@ -59,7 +66,7 @@ public static class PayslipPdf
                 doc.Page(page => SheetPage(page, sheet));
         }).WithMetadata(new DocumentMetadata
         {
-            Title = slips.Count == 1 ? $"{Strings.Payslip} {slips[0].DocumentNumber}" : Strings.Payslips,
+            Title = slips.Count == 1 ? $"{Strings.Payslip} {slips[0].DocumentNumber}" : Strings.PayrollSheet,
             Author = slips.FirstOrDefault()?.Company ?? sheet?.Company ?? "Oylik",
             Creator = "Oylik",
         });
@@ -273,72 +280,90 @@ public static class PayslipPdf
 
     private static string Time(DateTimeOffset? t) => t is { } v ? $"{v.ToLocalTime():HH:mm}" : "";
 
+    /// <summary>Keldi–ketdi: kunning birinchi In – oxirgi Out.</summary>
+    private static string InOut(PayslipDay d) => d.In is null && d.Out is null ? "" : $"{Time(d.In)}–{Time(d.Out)}";
+
+    private static string Mins(int v) => v > 0 ? Strings.HoursMinutes(v) : "";
+
     private static void ScheduleDays(ColumnDescriptor col, PayslipModel m) =>
-        col.Item().DefaultTextStyle(t => t.FontSize(7.2f)).Table(table =>
+        col.Item().DefaultTextStyle(t => t.FontSize(6.8f)).Table(table =>
         {
             table.ColumnsDefinition(c =>
             {
-                c.ConstantColumn(34);  // sana
-                c.ConstantColumn(20);  // kun
-                c.ConstantColumn(54);  // reja
-                c.ConstantColumn(34);  // keldi
-                c.ConstantColumn(34);  // ketdi
-                c.ConstantColumn(48);  // ishlangan
-                c.ConstantColumn(46);  // kechikish
-                c.ConstantColumn(50);  // erta
-                c.ConstantColumn(44);  // ortiqcha
-                c.ConstantColumn(52);  // summa
+                c.ConstantColumn(31);  // sana
+                c.ConstantColumn(18);  // kun
+                c.ConstantColumn(48);  // reja
+                c.ConstantColumn(52);  // keldi–ketdi
+                c.ConstantColumn(28);  // kirish-chiqish soni
+                c.ConstantColumn(36);  // tashqarida
+                c.ConstantColumn(46);  // ishlangan
+                c.ConstantColumn(44);  // kechikish
+                c.ConstantColumn(38);  // erta
+                c.ConstantColumn(40);  // qo'shimcha
                 c.RelativeColumn();    // izoh
+                c.ConstantColumn(50);  // kunlik summa (oxirgi)
             });
             table.Header(h =>
             {
-                foreach (var title in new[] { Strings.PdfColDate, Strings.PdfColWeekDay, Strings.PdfColPlan, Strings.PdfColIn, Strings.PdfColOut,
-                             Strings.PdfColWorked, Strings.PdfColLate, Strings.PdfColEarly, Strings.PdfColOvertime, Strings.PdfColPay, Strings.PdfColNote })
-                    h.Cell().Element(HeadCell).Text(title).FontSize(6.6f).SemiBold().FontColor(Muted);
+                foreach (var title in new[] { Strings.PdfColDate, Strings.PdfColWeekDay, Strings.PdfColPlan, Strings.PdfColInOut, Strings.PdfColEntries,
+                             Strings.PdfColOutside, Strings.PdfColWorked, Strings.PdfColLate, Strings.PdfColEarly, Strings.PdfColOvertime,
+                             Strings.PdfColNote, Strings.PdfColPay })
+                    h.Cell().Element(HeadCell).Text(title).FontSize(6.2f).SemiBold().FontColor(Muted);
             });
             var i = 0;
             foreach (var d in m.Days)
             {
                 var zebra = i++ % 2 == 1;
                 IContainer Cell(IContainer c) => BodyCell(c, zebra);
-                string Mins(int v) => v > 0 ? Strings.HoursMinutes(v) : "";
                 table.Cell().Element(Cell).Text($"{d.Date:dd.MM}{(d.IsCorrected ? "*" : "")}");
                 table.Cell().Element(Cell).Text(Strings.WeekDayShort(d.Date.DayOfWeek)).FontColor(Muted);
                 table.Cell().Element(Cell).Text(d.Plan ?? Strings.PdfDayOff).FontColor(d.Plan is null ? Muted : Ink);
-                table.Cell().Element(Cell).Text(Time(d.In));
-                table.Cell().Element(Cell).Text(Time(d.Out));
+                table.Cell().Element(Cell).Text(InOut(d));
+                table.Cell().Element(Cell).AlignRight().Text(d.Entries > 0 ? d.Entries.ToString() : "");
+                table.Cell().Element(Cell).AlignRight().Text(Mins(d.OutsideMinutes)).FontColor(Muted);
                 table.Cell().Element(Cell).AlignRight().Text(Mins(d.WorkedMinutes)).SemiBold();
                 table.Cell().Element(Cell).AlignRight().Text(Mins(d.LateMinutes)).FontColor(Negative);
                 table.Cell().Element(Cell).AlignRight().Text(Mins(d.EarlyLeaveMinutes)).FontColor(Negative);
                 table.Cell().Element(Cell).AlignRight().Text(Mins(d.OvertimeMinutes)).FontColor(Accent);
-                table.Cell().Element(Cell).AlignRight().Text(d.Pay > 0 ? NumberText.Money(d.Pay) : "");
                 table.Cell().Element(Cell).Text(d.Excused is { } x ? $"{Strings.ExcusedName(x)}: {d.Note}" : d.Note ?? "").FontColor(Muted);
+                table.Cell().Element(Cell).AlignRight().Text(d.Pay > 0 ? NumberText.Money(d.Pay) : "");
             }
             IContainer Total(IContainer c) => c.Background(Header).BorderTop(0.75f).BorderColor(Muted).PaddingVertical(3).PaddingHorizontal(3);
-            table.Cell().ColumnSpan(5).Element(Total).Text(Strings.PdfTotals).Bold();
+            table.Cell().ColumnSpan(4).Element(Total).Text(Strings.PdfTotals).Bold();
+            table.Cell().Element(Total).AlignRight().Text(m.Days.Sum(d => d.Entries).ToString()).Bold();
+            table.Cell().Element(Total).AlignRight().Text(Strings.HoursMinutes(m.Days.Sum(d => d.OutsideMinutes))).Bold().FontColor(Muted);
             table.Cell().Element(Total).AlignRight().Text(Strings.HoursMinutes(m.WorkedMinutes)).Bold();
             table.Cell().Element(Total).AlignRight().Text(Strings.HoursMinutes(m.LateMinutes)).Bold().FontColor(Negative);
             table.Cell().Element(Total).AlignRight().Text(Strings.HoursMinutes(m.EarlyLeaveMinutes)).Bold().FontColor(Negative);
             table.Cell().Element(Total).AlignRight().Text(Strings.HoursMinutes(m.OvertimeMinutes)).Bold().FontColor(Accent);
-            table.Cell().Element(Total).AlignRight().Text(NumberText.Money(m.BasePay)).Bold();
             table.Cell().Element(Total).Text("");
+            table.Cell().Element(Total).AlignRight().Text(NumberText.Money(m.BasePay)).Bold();
         });
 
-    private static void DailyDays(ColumnDescriptor col, PayslipModel m) =>
+    /// <summary>
+    /// Kunbay: Qo'shimcha ustuni «—» (siyosat yo'q); oxirgi ustun — kunlik summa. Σ hisobdagi Jamidan farq qilsa (kunlar qo'lda
+    /// boshqacha kiritilgan) — jadval ostida izoh.
+    /// </summary>
+    private static void DailyDays(ColumnDescriptor col, PayslipModel m)
+    {
         col.Item().DefaultTextStyle(t => t.FontSize(7.5f)).Table(table =>
         {
             table.ColumnsDefinition(c =>
             {
-                c.ConstantColumn(44);
-                c.ConstantColumn(26);
-                c.ConstantColumn(44);
-                c.ConstantColumn(44);
-                c.ConstantColumn(56);
-                c.RelativeColumn();
+                c.ConstantColumn(40);  // sana
+                c.ConstantColumn(24);  // kun
+                c.ConstantColumn(62);  // keldi–ketdi
+                c.ConstantColumn(40);  // kirish-chiqish soni
+                c.ConstantColumn(50);  // tashqarida
+                c.ConstantColumn(52);  // ishlangan
+                c.ConstantColumn(50);  // qo'shimcha
+                c.RelativeColumn();    // izoh
+                c.ConstantColumn(56);  // kunlik summa (oxirgi)
             });
             table.Header(h =>
             {
-                foreach (var title in new[] { Strings.PdfColDate, Strings.PdfColWeekDay, Strings.PdfColIn, Strings.PdfColOut, Strings.PdfColWorked, Strings.PdfColNote })
+                foreach (var title in new[] { Strings.PdfColDate, Strings.PdfColWeekDay, Strings.PdfColInOut, Strings.PdfColEntries,
+                             Strings.PdfColOutside, Strings.PdfColWorked, Strings.PdfColOvertime, Strings.PdfColNote, Strings.PdfColPay })
                     h.Cell().Element(HeadCell).Text(title).SemiBold().FontColor(Muted);
             });
             var i = 0;
@@ -348,12 +373,27 @@ public static class PayslipPdf
                 IContainer Cell(IContainer c) => BodyCell(c, zebra);
                 table.Cell().Element(Cell).Text($"{d.Date:dd.MM}{(d.IsCorrected ? "*" : "")}");
                 table.Cell().Element(Cell).Text(Strings.WeekDayShort(d.Date.DayOfWeek)).FontColor(Muted);
-                table.Cell().Element(Cell).Text(Time(d.In));
-                table.Cell().Element(Cell).Text(Time(d.Out));
+                table.Cell().Element(Cell).Text(InOut(d));
+                table.Cell().Element(Cell).AlignRight().Text(d.Entries > 0 ? d.Entries.ToString() : "");
+                table.Cell().Element(Cell).AlignRight().Text(Mins(d.OutsideMinutes)).FontColor(Muted);
                 table.Cell().Element(Cell).AlignRight().Text(d.Out is null && d.WorkedMinutes == 0 ? "" : Strings.HoursMinutes(d.WorkedMinutes)).SemiBold();
+                table.Cell().Element(Cell).AlignCenter().Text("—").FontColor(Muted);
                 table.Cell().Element(Cell).Text(d.Note ?? "").FontColor(Muted);
+                table.Cell().Element(Cell).AlignRight().Text(d.Pay > 0 ? NumberText.Money(d.Pay) : "");
             }
+            IContainer Total(IContainer c) => c.Background(Header).BorderTop(0.75f).BorderColor(Muted).PaddingVertical(3).PaddingHorizontal(3);
+            table.Cell().ColumnSpan(3).Element(Total).Text(Strings.PdfTotals).Bold();
+            table.Cell().Element(Total).AlignRight().Text(m.Days.Sum(d => d.Entries).ToString()).Bold();
+            table.Cell().Element(Total).AlignRight().Text(Strings.HoursMinutes(m.Days.Sum(d => d.OutsideMinutes))).Bold().FontColor(Muted);
+            table.Cell().Element(Total).AlignRight().Text(Strings.HoursMinutes(m.Days.Sum(d => d.WorkedMinutes))).Bold();
+            table.Cell().Element(Total).AlignCenter().Text("—").FontColor(Muted);
+            table.Cell().Element(Total).Text("");
+            table.Cell().Element(Total).AlignRight().Text(NumberText.Money(m.DailyPaySum)).Bold();
         });
+        if (m.DailyPayMismatch)
+            col.Item().PaddingTop(2).Text(Strings.PdfDailyMismatch(m.Days.Count(d => d.Pay > 0), m.DailyPaySum, m.DaysWorked))
+                .FontSize(7.5f).FontColor(Negative);
+    }
 
     private static void Advances(ColumnDescriptor col, PayslipModel m)
     {
@@ -389,6 +429,10 @@ public static class PayslipPdf
         });
     }
 
+    /// <summary>JAMI blokidagi avanslar: ayiriladigan summa «−N»; avans yo'q bo'lsa — «0» («−0» emas).</summary>
+    public static string AdvancesText(long advanceTotal) =>
+        advanceTotal == 0 ? NumberText.Money(0) : "−" + NumberText.Money(advanceTotal);
+
     private static void Totals(ColumnDescriptor col, PayslipModel m)
     {
         col.Item().Table(table =>
@@ -417,7 +461,7 @@ public static class PayslipPdf
                 Row(Strings.PdfDaysWorked, NumberText.Days(m.DaysWorked));
             }
             Row(Strings.PdfAccrued, NumberText.Money(m.Total), strong: true);
-            Row(Strings.PdfAdvances, "−" + NumberText.Money(m.AdvanceTotal));
+            Row(Strings.PdfAdvances, AdvancesText(m.AdvanceTotal));
             if (m.CarryOverDebt > 0)
                 Row("   " + Strings.PdfCarryDebt, NumberText.Money(m.CarryOverDebt));
         });

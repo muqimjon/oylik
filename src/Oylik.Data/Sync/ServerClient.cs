@@ -11,9 +11,20 @@ public sealed class ServerException(HttpStatusCode status, string message) : Exc
 }
 
 /// <summary>TZ 6 endpointlari (desktop tomoni). DTO'lar faqat Oylik.Contracts dan.</summary>
+/// <summary>PUT /api/employees javobi: o'zgargan va (agent kaliti uchun) e'tiborsiz qolgan xodimlar soni.</summary>
+public sealed record PutEmployeesResult(int Changed, int Skipped);
+
 public sealed class ServerClient
 {
-    private static readonly HttpClient SharedHttp = new() { Timeout = TimeSpan.FromSeconds(20) };
+    /// <summary>6.1: ulanish o'rnatilmasa <see cref="Api.ConnectTimeout"/> da tugaydi (zaxiraga o'tish sababi); so'rov — 20 s.</summary>
+    private static readonly HttpClient SharedHttp = new(new SocketsHttpHandler
+    {
+        ConnectTimeout = Api.ConnectTimeout,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5), // DNS/IP almashsa yangi ulanish
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(20),
+    };
 
     private readonly HttpClient _http;
     private readonly Uri _base;
@@ -89,10 +100,13 @@ public sealed class ServerClient
     public Task<JoinCodeResponse> CreateJoinCodeAsync(Guid installationId) =>
         SendAsync<JoinCodeResponse>(Request(HttpMethod.Post, Api.Routes.JoinCodes(installationId)));
 
-    /// <summary>Bosqich 3: mavjud o'rnatmaga ulanish (kalitsiz) — o'z ApiKey'i va tabel diapazoni.</summary>
-    public Task<JoinInstallationResponse> JoinAsync(Guid installationId, string code, string name) =>
+    /// <summary>
+    /// Bosqich 3: mavjud o'rnatmaga ulanish (kalitsiz) — o'z ApiKey'i va tabel diapazoni. Bosqich 5: <paramref name="kind"/> =
+    /// Agent — cheklangan agent kaliti (tabel diapazoni olmaydi, TabelBase = 0).
+    /// </summary>
+    public Task<JoinInstallationResponse> JoinAsync(Guid installationId, string code, string name, ClientKind kind = ClientKind.Desktop) =>
         SendAsync<JoinInstallationResponse>(Request(HttpMethod.Post, Api.Routes.JoinInstallation,
-            new JoinInstallationRequest(installationId, code, name)));
+            new JoinInstallationRequest(installationId, code, name, kind)));
 
     /// <summary>Bosqich 3: xodimlar pull — <paramref name="updatedSince"/> (shu jumladan) dan keyin o'zgarganlar; null — hammasi.</summary>
     public Task<List<EmployeeDto>> GetEmployeesAsync(DateTimeOffset? updatedSince)
@@ -121,6 +135,65 @@ public sealed class ServerClient
         body.AddRange(dead.Select(t => new EmployeeDto(t.Id, t.FullName, null, false, t.DeletedAt, null, TabelNoText(t.TabelNo))));
         using var res = await _http.SendAsync(Request(HttpMethod.Put, Api.Routes.Employees, body));
         await EnsureSuccessAsync(res, default);
+    }
+
+    /// <summary>
+    /// Bosqich 5: DTO'lar bilan PUT (agent — o'z keshidan). Agent kaliti bilan faqat YANGI tabel yaratiladi; qolganlari
+    /// <see cref="PutEmployeesResult.Skipped"/>.
+    /// </summary>
+    public Task<PutEmployeesResult> PutEmployeeDtosAsync(IEnumerable<EmployeeDto> employees, CancellationToken ct = default) =>
+        SendAsync<PutEmployeesResult>(Request(HttpMethod.Put, Api.Routes.Employees, employees.ToList()), ct);
+
+    // ---------- Bosqich 5: terminal buyruqlari, holati, yuz rasmlari ----------
+
+    /// <summary>Desktop: buyruq berish (Pending). CaptureFace/UploadFace/DeleteUser — <c>EmployeeId</c> bilan.</summary>
+    public Task<TerminalCommandDto> CreateCommandAsync(CreateTerminalCommandRequest request, CancellationToken ct = default) =>
+        SendAsync<TerminalCommandDto>(Request(HttpMethod.Post, Api.Routes.TerminalCommands, request), ct);
+
+    /// <summary>
+    /// Desktop: <paramref name="since"/> (server vaqti, shu jumladan) dan keyin holati o'zgargan buyruqlar, natija bilan; null —
+    /// oxirgi 50 ta. Agent kaliti bilan — Pending buyruqlar (server ularni Running qiladi), Payload bilan; <paramref name="since"/> e'tiborsiz.
+    /// </summary>
+    public Task<List<TerminalCommandDto>> GetCommandsAsync(DateTimeOffset? since = null, CancellationToken ct = default)
+    {
+        var path = since is { } s
+            ? $"{Api.Routes.TerminalCommands}?since={Uri.EscapeDataString(s.ToString("O", System.Globalization.CultureInfo.InvariantCulture))}"
+            : Api.Routes.TerminalCommands;
+        return SendAsync<List<TerminalCommandDto>>(Request(HttpMethod.Get, path), ct);
+    }
+
+    /// <summary>Agent: bajarilmagan buyruqlarni olish (olinganlari Running bo'ladi).</summary>
+    public Task<List<TerminalCommandDto>> GetPendingCommandsAsync(CancellationToken ct = default) =>
+        SendAsync<List<TerminalCommandDto>>(Request(HttpMethod.Get, $"{Api.Routes.TerminalCommands}?pending=true"), ct);
+
+    /// <summary>Agent: natija. <c>Error</c> null — Done; CaptureFace uchun <c>ResultBase64</c> (JPEG). Takror chaqirish zararsiz.</summary>
+    public Task<TerminalCommandDto> PostCommandResultAsync(Guid id, TerminalCommandResultRequest result, CancellationToken ct = default) =>
+        SendAsync<TerminalCommandDto>(Request(HttpMethod.Post, Api.Routes.TerminalCommandResult(id), result), ct);
+
+    /// <summary>Agent: o'z terminali holati (server <c>ReportedAt</c> va <c>AgentId</c> ni qo'yadi).</summary>
+    public Task<TerminalStatusDto> PutTerminalStatusAsync(TerminalStatusDto status, CancellationToken ct = default) =>
+        SendAsync<TerminalStatusDto>(Request(HttpMethod.Put, Api.Routes.TerminalStatus, status), ct);
+
+    /// <summary>Desktop: har agent (terminal) holati — ko'p-zavodda bir nechta; hech bir agent yozmagan bo'lsa — bo'sh.</summary>
+    public Task<List<TerminalStatusDto>> GetTerminalStatusAsync(CancellationToken ct = default) =>
+        SendAsync<List<TerminalStatusDto>>(Request(HttpMethod.Get, Api.Routes.TerminalStatus), ct);
+
+    /// <summary>Desktop/agent: xodim yuz rasmi; yo'q bo'lsa — null.</summary>
+    public Task<EmployeeFaceDto?> GetFaceAsync(Guid employeeId, CancellationToken ct = default) =>
+        SendOrNullAsync<EmployeeFaceDto>(Request(HttpMethod.Get, Api.Routes.EmployeeFace(employeeId)), ct);
+
+    /// <summary>Desktop: yuz rasmini serverga yozish (terminalga yuklash — alohida UploadFace buyrug'i).</summary>
+    public Task<EmployeeFaceDto> PutFaceAsync(Guid employeeId, byte[] jpeg, CancellationToken ct = default) =>
+        SendAsync<EmployeeFaceDto>(Request(HttpMethod.Put, Api.Routes.EmployeeFace(employeeId),
+            new EmployeeFaceDto(employeeId, Convert.ToBase64String(jpeg), default)), ct);
+
+    private async Task<T?> SendOrNullAsync<T>(HttpRequestMessage req, CancellationToken ct) where T : class
+    {
+        using var res = await _http.SendAsync(req, ct);
+        if (res.StatusCode == HttpStatusCode.NotFound)
+            return null;
+        await EnsureSuccessAsync(res, ct);
+        return await res.Content.ReadFromJsonAsync<T>(Api.Json, ct);
     }
 
     public Task<PostEventsResponse> PostEventsAsync(IEnumerable<AttendanceEvent> events) =>

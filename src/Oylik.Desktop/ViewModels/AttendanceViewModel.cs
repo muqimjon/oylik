@@ -192,7 +192,7 @@ public sealed partial class AttendanceViewModel(MainWindowViewModel main) : Obse
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(MonthLabel), nameof(EquivalentHeader))]
-    private MonthKey _month = CurrentMonth();
+    private MonthKey _month = CurrentMonth(main.Service);
 
     [ObservableProperty] private string _searchText = "";
 
@@ -233,10 +233,11 @@ public sealed partial class AttendanceViewModel(MainWindowViewModel main) : Obse
     public bool HasIssues => Issues.Count > 0;
     public bool HasNoDayEvents => HasSelection && DayEvents.Count == 0;
 
-    private static MonthKey CurrentMonth()
+    /// <summary>Joriy oy — dastur soati (TimeProvider, <c>--now</c>) va mintaqasi bo'yicha, tizim soatidan emas.</summary>
+    private static MonthKey CurrentMonth(PayrollService service)
     {
-        var now = DateTime.Now;
-        return new MonthKey(now.Year, now.Month);
+        var today = service.Today;
+        return new MonthKey(today.Year, today.Month);
     }
 
     private DateTimeOffset Now => Service.Clock.GetUtcNow();
