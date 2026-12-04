@@ -126,11 +126,13 @@ public sealed class PairingService(LocalStore store, IOylikApi api, ITokenStore 
         var s = await store.GetSettingsAsync();
         if (s.InstallationId != res.InstallationId)
         {
-            // Boshqa korxona — eski xodimlar va kursor kerak emas (jo'natilmagan voqealar o'z InstallationId'si bilan qoladi).
+            // Boshqa korxona — eski xodimlar kerak emas (jo'natilmagan voqealar o'z InstallationId'si bilan qoladi).
             await store.ClearForUnpairAsync();
-            s.LastSeq = 0;
             s.EmployeesSinceUtcTicks = null;
         }
+        // Kursor har juftlashda boshidan: boshqa qurilmalar voqealari (TZ 7 "Ichkarida") to'liq qayta tortiladi.
+        // Upsert idempotent — lokal saqlangan voqealar takrorlanmaydi; eski/buzilgan kursor tufayli tarix yo'qolmaydi.
+        s.LastSeq = 0;
         s.ServerUrl = server;
         s.LocalServerUrl = local;
         s.ActiveServerUrl = used;
@@ -243,8 +245,14 @@ public sealed class PairingService(LocalStore store, IOylikApi api, ITokenStore 
         return null;
     }
 
-    /// <summary>[Uzish]: token o'chadi; jo'natilmagan voqealar telefonda qoladi.</summary>
-    public async Task UnpairAsync()
+    /// <summary>
+    /// [Uzish]: token o'chadi; jo'natilmagan voqealar telefonda qoladi. Sinxron navbatida — ishlab turgan sinxron tugashini kutadi
+    /// (aks holda u Uzishdan oldin o'qigan sozlamalarni ustidan saqlab, kursor/qurilma/«uzilgan» holatini qaytarib qo'yardi);
+    /// keyingi sinxron NotPaired.
+    /// </summary>
+    public Task UnpairAsync() => sync.ExclusiveAsync(UnpairCoreAsync, CancellationToken.None);
+
+    private async Task<bool> UnpairCoreAsync()
     {
         Diag.Log("uzish: foydalanuvchi [Uzish] ni tasdiqladi");
         await tokens.ClearAsync();
@@ -260,5 +268,6 @@ public sealed class PairingService(LocalStore store, IOylikApi api, ITokenStore 
         s.NextAttemptAtUtcTicks = null;
         s.Revoked = false;
         await store.SaveSettingsAsync(s);
+        return true;
     }
 }
