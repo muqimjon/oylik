@@ -26,7 +26,9 @@ services:
     build:
       context: ../..
       dockerfile: src/Oylik.Server/Dockerfile
-    image: oylik-server:latest
+    # Mijozda versiya qotiriladi: .env da OYLIK_VERSION=20261203 (teg) — `latest` ishlab turgan konteyner bilan aralashmasin;
+    # `docker load` qilingan tasvir tegi shu bilan bir xil bo'lsin. Berilmasa — latest (build bilan).
+    image: oylik-server:${OYLIK_VERSION:-latest}
     container_name: ${OYLIK_CONTAINER_NAME:-oylik-server}
     restart: unless-stopped
     ports:
