@@ -46,7 +46,7 @@ public sealed class HttpOylikApi(HttpClient http) : IOylikApi
         {
             res = await http.SendAsync(req, ct);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (Exception ex) when ((ex is TaskCanceledException || IsTransportError(ex)) && !ct.IsCancellationRequested)
         {
             throw new ApiException(null, ex.Message, ex);
         }
@@ -69,6 +69,27 @@ public sealed class HttpOylikApi(HttpClient http) : IOylikApi
             {
                 throw new ApiException(res.StatusCode, "Server javobi tushunarsiz: " + ex.Message, ex);
             }
+            catch (Exception ex) when ((ex is TaskCanceledException || IsTransportError(ex)) && !ct.IsCancellationRequested)
+            {
+                throw new ApiException(null, ex.Message, ex); // javob o'qilayotganda aloqa uzildi
+            }
         }
+    }
+
+    /// <summary>
+    /// Tarmoq (transport) xatosi — server bilan aloqa yo'q, keyingi manzil / backoff. Android'da HttpRequestException o'rniga
+    /// <see cref="System.Net.WebException"/> ("Canceled" — tarmoq almashganda) yoki Java.IO.IOException / Java.Net.* keladi
+    /// (Logic Android'ga bog'liq emas — tur nomi bo'yicha).
+    /// </summary>
+    internal static bool IsTransportError(Exception ex)
+    {
+        for (var e = ex; e is not null; e = e.InnerException)
+        {
+            if (e is HttpRequestException or System.Net.WebException or IOException) return true;
+            for (var t = e.GetType(); t is not null; t = t.BaseType)
+                if (t.FullName is { } n && (n.StartsWith("Java.IO.", StringComparison.Ordinal) || n.StartsWith("Java.Net.", StringComparison.Ordinal)))
+                    return true;
+        }
+        return false;
     }
 }
