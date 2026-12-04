@@ -216,8 +216,8 @@ public static partial class Strings
     public static string Closed => L("Yopilgan", "Закрыт");
     public static string OpenPeriod => L("Ochish", "Открыть");
     public static string PeriodsHint => L(
-        "Oy yopilganda: avtomatik backup olinadi, qoldig'i manfiy xodimlarga keyingi oyda «qarz» avansi yoziladi, oy faqat o'qish uchun bo'ladi. Qayta ochish faqat keyingi oy yopilmagan bo'lsa mumkin — keyingi oyga o'tgan qarz yozuvlari olib tashlanadi.",
-        "При закрытии месяца: создаётся резервная копия, сотрудникам с отрицательным остатком в следующем месяце записывается аванс «долг», месяц становится доступен только для чтения. Открыть заново можно, только если следующий месяц не закрыт — перенесённые записи долга удаляются.");
+        "Oy yopilganda: avtomatik backup olinadi, qoldig'i manfiy xodimlarga keyingi oyda «qarz» avansi yoziladi, oy faqat o'qish uchun bo'ladi. Qayta ochish — istalgan yopiq oy: undan keyingi yopiq oylar ham birga ochiladi, keyingi oylarga o'tgan «qarz» yozuvlari olib tashlanadi va qayta yopilganda yangidan hisoblanadi. Yangi oy — faqat barcha oylar yopiq bo'lsa.",
+        "При закрытии месяца: создаётся резервная копия, сотрудникам с отрицательным остатком в следующем месяце записывается аванс «долг», месяц становится доступен только для чтения. Открыть заново можно любой закрытый месяц: следующие за ним закрытые месяцы открываются вместе с ним, перенесённые в следующие месяцы записи «долга» удаляются и при повторном закрытии рассчитываются заново. Новый месяц — только если все месяцы закрыты.");
 
     // Import
     public static string ImportTitle => L("Excel'dan import", "Импорт из Excel");

@@ -117,6 +117,38 @@ public sealed class PeriodActionTests : IAsyncLifetime
         (await act.Should().ThrowAsync<DomainException>()).Which.Error.Should().Be(DomainError.OpenPeriodExists);
     }
 
+    [AvaloniaFact]
+    public async Task Periods_screen_new_month_button_is_disabled_while_a_month_is_open()
+    {
+        _main.Periods.Load();
+        _main.Periods.NewPeriodCommand.CanExecute(null).Should().BeFalse("Oktabr ochiq (R5)");
+        _main.Periods.NewPeriodTip.Should().Be(Strings.OpenPeriodFirst(new MonthKey(2026, 10)));
+
+        var view = new PeriodsView { DataContext = _main.Periods };
+        var window = new Window { Content = view, Width = 1400, Height = 700 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var button = view.GetVisualDescendants().OfType<Button>().Single(b => b.Command == _main.Periods.NewPeriodCommand);
+        button.IsEffectivelyEnabled.Should().BeFalse();
+        ToolTip.GetTip(button).Should().Be(Strings.OpenPeriodFirst(new MonthKey(2026, 10)));
+        ToolTip.GetShowOnDisabled(button).Should().BeTrue();
+
+        _main.Periods.Selected = _main.Periods.Items.Single();
+        await _main.Periods.CloseCommand.ExecuteAsync(null); // hammasi yopiq → faol
+        Dispatcher.UIThread.RunJobs();
+        _service.FindPeriod(new MonthKey(2026, 10))!.IsClosed.Should().BeTrue();
+        _main.Periods.NewPeriodCommand.CanExecute(null).Should().BeTrue();
+        _main.Periods.NewPeriodTip.Should().BeNull();
+        button.IsEffectivelyEnabled.Should().BeTrue();
+
+        _main.Periods.Selected = _main.Periods.Items.Single();
+        await _main.Periods.ReopenCommand.ExecuteAsync(null); // qayta ochildi → yana o'chiq
+        Dispatcher.UIThread.RunJobs();
+        _main.Periods.NewPeriodCommand.CanExecute(null).Should().BeFalse();
+        button.IsEffectivelyEnabled.Should().BeFalse();
+        window.Close();
+    }
+
     /// <summary>Oktabr va Noyabr yopiq, Dekabr ochiq (R5 tartibida).</summary>
     private async Task CloseOctoberAndNovemberAsync()
     {

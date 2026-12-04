@@ -35,6 +35,9 @@ public sealed partial class PeriodsViewModel(MainWindowViewModel main) : Observa
 
     [ObservableProperty] private string _newPeriodText = Strings.NewPeriod;
 
+    /// <summary>R5: ochiq oy bo'lsa «Yangi oy» o'chiq — sababi ToolTip'da (aks holda null).</summary>
+    [ObservableProperty] private string? _newPeriodTip;
+
     public void Load()
     {
         if (!main.IsReady)
@@ -45,16 +48,21 @@ public sealed partial class PeriodsViewModel(MainWindowViewModel main) : Observa
             Items.Add(new PeriodListItem(p));
         Selected = Items.FirstOrDefault(i => i.Period.Id == id) ?? Items.FirstOrDefault();
         NewPeriodText = $"{Strings.NewPeriod} — {Strings.Month(main.Service.NextPeriodKey())}";
+        NewPeriodTip = OpenPeriodKey() is { } open ? Strings.OpenPeriodFirst(open) : null;
+        NewPeriodCommand.NotifyCanExecuteChanged();
     }
 
     public MainWindowViewModel Main => main;
 
     private bool HasSelected() => Selected is not null;
+    private MonthKey? OpenPeriodKey() => main.Service.Periods.Where(p => !p.IsClosed).OrderBy(p => p.Key).Select(p => (MonthKey?)p.Key).FirstOrDefault();
+    /// <summary>R5: yangi oy faqat barcha oylar yopiq bo'lsa.</summary>
+    private bool CanNewPeriod() => main.IsReady && OpenPeriodKey() is null;
     private bool CanClose() => Selected is { IsOpen: true };
     /// <summary>R8: har qanday yopiq oy (keyingi yopiq oylar zanjir bilan birga ochiladi).</summary>
     private bool CanReopen() => Selected is { IsClosed: true };
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanNewPeriod))]
     private async Task NewPeriod()
     {
         if (!main.Demand(Access.Edit) || !main.EnsureNoOpenPeriod())
