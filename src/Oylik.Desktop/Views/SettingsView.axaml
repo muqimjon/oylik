@@ -175,18 +175,21 @@
 
       <Border Classes="card" Padding="24">
         <StackPanel Spacing="14">
-          <DockPanel>
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsRealtimeIndicator}" />
-              <Ellipse Width="8" Height="8" Fill="{DynamicResource WarningBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsPollingIndicator}" />
-              <Ellipse Width="8" Height="8" Fill="{DynamicResource NegativeBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsOfflineIndicator}" />
-              <Ellipse Width="8" Height="8" Fill="{DynamicResource MutedBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsConnectingIndicator}" />
-              <TextBlock Text="{Binding Sync.IndicatorText}" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <TextBlock Text="·" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding Sync.IsConfigured}" />
-              <TextBlock Text="{Binding Sync.StatusText}" Classes="muted" VerticalAlignment="Center" />
-            </StackPanel>
-            <TextBlock Text="{r:T ServerSection}" FontWeight="Bold" FontSize="15" />
-          </DockPanel>
+          <!-- Sarlavha va holat alohida qatorlarda: uzun holat matni («… · Server: ulangan · lokal · oxirgi … · Terminal: …») sarlavha ustiga chiqmaydi, o'ralib tushadi -->
+          <StackPanel Spacing="6">
+            <TextBlock x:Name="ServerSectionTitle" Text="{r:T ServerSection}" FontWeight="Bold" FontSize="15" />
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+                <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsRealtimeIndicator}" />
+                <Ellipse Width="8" Height="8" Fill="{DynamicResource WarningBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsPollingIndicator}" />
+                <Ellipse Width="8" Height="8" Fill="{DynamicResource NegativeBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsOfflineIndicator}" />
+                <Ellipse Width="8" Height="8" Fill="{DynamicResource MutedBrush}" VerticalAlignment="Center" IsVisible="{Binding Sync.IsConnectingIndicator}" />
+                <TextBlock x:Name="SyncIndicatorText" Text="{Binding Sync.IndicatorText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock Text="·" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding Sync.IsConfigured}" />
+              </StackPanel>
+              <TextBlock x:Name="SyncStatusText" Text="{Binding Sync.StatusText}" Classes="muted" TextWrapping="Wrap" Margin="6,0,0,0" VerticalAlignment="Center" />
+            </DockPanel>
+          </StackPanel>
 
           <!-- 6.1: bitta server, ikki manzil — avval lokal, javob bo'lmasa global -->
           <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12">

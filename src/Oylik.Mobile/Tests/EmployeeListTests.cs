@@ -162,4 +162,47 @@ public sealed class TapDuringRefreshTests : IAsyncLifetime
         var third = await _taps.TapAsync(row);
         third.Recorded!.Type.Should().Be(AttendanceType.Out);
     }
+
+    /// <summary>A10 (2 daqiqa) bekor qilingan voqeaga qo'llanmaydi: xato KELDI → [BEKOR] → to'g'ri KELDI darhol yoziladi.</summary>
+    [Fact]
+    public async Task Undo_then_same_type_tap_is_recorded_not_blocked_by_A10()
+    {
+        var row = _list.Items[0];
+        var first = await _taps.TapAsync(row);
+        first.Recorded!.Type.Should().Be(AttendanceType.In);
+
+        _clock.Advance(TimeSpan.FromSeconds(3));                // snackbar [BEKOR] bosildi
+        (await _att.UndoAsync(first.Recorded.Id)).Should().BeTrue();
+        await RefreshAsync();                                    // ilova BEKOR'dan keyin ro'yxatni yangilaydi
+        row.Presence.NextAction.Should().Be(AttendanceType.In, "bekor qilingan KELDI hisobga olinmaydi");
+
+        _clock.Advance(TimeSpan.FromSeconds(5));                 // 2 daqiqa ichida — to'g'ri bosish
+        var again = await _taps.TapAsync(row);
+
+        again.CanUndo.Should().BeTrue();
+        again.Recorded!.Type.Should().Be(AttendanceType.In);
+        again.Message.Should().NotStartWith(Strings.AlreadyMarked);
+        var events = await _db.Store.GetEventsAsync(_clock.GetUtcNow().AddHours(-1), _clock.GetUtcNow().AddHours(1), row.Id);
+        events.Should().HaveCount(2);
+        events.Count(e => !e.IsVoided).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Undo_then_same_type_via_service_is_recorded()
+    {
+        var id = _emps[1].Id;
+        var r1 = await _att.RecordAsync(id, AttendanceType.In);
+        (await _att.UndoAsync(r1.Recorded!.Id)).Should().BeTrue();
+        _clock.Advance(TimeSpan.FromSeconds(10));
+
+        var r2 = await _att.RecordAsync(id, AttendanceType.In);
+        r2.IsRecorded.Should().BeTrue();
+        r2.Duplicate.Should().BeNull();
+
+        // Bekor qilinmagan KELDI esa 2 daqiqa ichida A10 bo'yicha rad etiladi (himoya ishlaydi).
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        var r3 = await _att.RecordAsync(id, AttendanceType.In);
+        r3.IsRecorded.Should().BeFalse();
+        r3.Duplicate!.Id.Should().Be(r2.Recorded!.Id);
+    }
 }

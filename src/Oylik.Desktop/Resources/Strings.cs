@@ -651,7 +651,15 @@ public static partial class Strings
     public static string PairHint => L(
         "Telefonda: Oylik → [QR skanerlash]. Yoki qo'lda: server manzili va 6 xonali kod.",
         "На телефоне: Oylik → [Сканировать QR]. Или вручную: адрес сервера и 6-значный код.");
-    public static string PairExpiresIn(TimeSpan left) => F($"Kod {left:mm\\:ss} dan keyin eskiradi", $"Код истечёт через {left:mm\\:ss}");
+    /// <summary>Qolgan vaqt hisoblagichi (soat emas): «9 daq 54 s», 1 daqiqadan kam — «40 s».</summary>
+    public static string PairExpiresIn(TimeSpan left)
+    {
+        var minutes = (int)left.TotalMinutes;
+        var seconds = left.Seconds;
+        return minutes > 0
+            ? F($"Kod {minutes} daq {seconds} s dan keyin eskiradi", $"Код истечёт через {minutes} мин {seconds} с")
+            : F($"Kod {seconds} s dan keyin eskiradi", $"Код истечёт через {seconds} с");
+    }
     public static string PairExpired => L("Kod eskirdi — oynani yopib, yangisini oling.", "Код истёк — закройте окно и получите новый.");
     public static string PairManual(string server) => F($"Server: {server}", $"Сервер: {server}");
     public static string PairManualLocal(string server) => F($"Telefon uchun (lokal tarmoq): {server}", $"Для телефона (локальная сеть): {server}");

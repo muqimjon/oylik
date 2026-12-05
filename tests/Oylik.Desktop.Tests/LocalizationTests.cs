@@ -16,6 +16,21 @@ public sealed partial class LocalizationTests : IDisposable
 
     public void Dispose() => Strings.SetLanguage(UiLanguage.UzLatn);
 
+    /// <summary>QR oynasi: qolgan vaqt hisoblagich sifatida («9 daq 54 s»), soat («09:54») kabi emas.</summary>
+    [Theory]
+    [InlineData(UiLanguage.UzLatn, 594, "Kod 9 daq 54 s dan keyin eskiradi")]
+    [InlineData(UiLanguage.UzLatn, 40, "Kod 40 s dan keyin eskiradi")]
+    [InlineData(UiLanguage.UzLatn, 600, "Kod 10 daq 0 s dan keyin eskiradi")]
+    [InlineData(UiLanguage.UzCyrl, 594, "Код 9 дақ 54 с дан кейин эскиради")]
+    [InlineData(UiLanguage.UzCyrl, 40, "Код 40 с дан кейин эскиради")]
+    [InlineData(UiLanguage.Ru, 594, "Код истечёт через 9 мин 54 с")]
+    [InlineData(UiLanguage.Ru, 40, "Код истечёт через 40 с")]
+    public void Pairing_code_countdown_does_not_look_like_a_clock(UiLanguage language, int seconds, string expected)
+    {
+        Strings.SetLanguage(language);
+        Strings.PairExpiresIn(TimeSpan.FromSeconds(seconds) + TimeSpan.FromMilliseconds(300)).Should().Be(expected);
+    }
+
     /// <summary>Kirill/rus matnda ruxsat etilgan lotin: qisqartmalar, klaviatura, URL, dastur nomi.</summary>
     [GeneratedRegex(@"https?://\S+|oylik\.example\.uz|\b(OK|QR|URL|ID|API|Excel|Ctrl|Enter|Tab|Esc|Delete|F2|F|N|Google|Drive|localhost|Oylik|Wi|Fi|LAN|PDF|Telegram|Desktop|Face|Windows|Hikvision|JPEG|PNG|PIN|V|OY|pdf)\b")]
     private static partial Regex AllowedLatin();

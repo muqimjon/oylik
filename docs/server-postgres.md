@@ -39,6 +39,8 @@ Toza kompyuterda server bitta buyruq bilan ishga tushadi. `docker-compose.yml` o
 
    Migratsiya server ishga tushganda avtomatik qo'llanadi.
 
+**Mavjud o'rnatmani yangilash (compose'ni almashtirmang):** `db` tasvir versiyasi (`postgres:16-alpine`) ma'lumot jildiga bog'langan — jildi boshqa major versiya (masalan 17) bilan yaratilgan o'rnatmada repodagi compose'ni ildizga qo'yish `db`ni qayta yaratib ishga tushirmaydi. Yangilashda o'z compose faylingizga faqat `image: oylik-server:${OYLIK_VERSION:?}` (yoki aniq teg) va `Server__LanPort: ${OYLIK_PORT:-5000}` qatorlarini qo'shing, keyin `docker compose up -d --no-deps oylik-server` (`--no-deps` — `db` qayta yaratilmasin). Tasvir `docker load` bilan kelgan bo'lsa teg compose'dagi bilan bir xil bo'lsin.
+
 **Zaxira nusxa:**
 
 ```powershell
